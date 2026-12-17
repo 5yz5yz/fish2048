@@ -171,41 +171,105 @@
     color: #6d28d9;
   }
 
-  /* 伪装成工作文档的“老板键”界面 */
+  /* 伪装成财务表格的“老板键”界面 */
   #boss {
     position: fixed;
     inset: 0;
     z-index: 999;
-    background: #e9ebef;
+    background: #f0f1f4;
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 36px 16px;
+    padding: 24px 12px;
     overflow: auto;
   }
-  .doc {
-    width: min(100%, 680px);
+  .sheet {
+    width: min(100%, 880px);
     background: #fff;
     border-radius: 6px;
-    box-shadow: 0 4px 24px rgba(0, 0, 0, .08);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, .12);
     overflow: hidden;
-  }
-  .doc-bar {
-    background: #f3f4f6;
-    padding: 10px 16px;
+    font-family: "DengXian", "等线", "Microsoft YaHei", sans-serif;
     font-size: 13px;
-    color: #6b7280;
-    border-bottom: 1px solid #e5e7eb;
+    line-height: 1.5;
   }
-  .doc-body {
-    padding: 28px 36px 44px;
-    color: #374151;
-    font-size: 15px;
-    line-height: 1.9;
+  .sheet-title {
+    background: #217346;
+    color: #fff;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
   }
-  .doc-body h2 { font-size: 20px; margin: 0 0 18px; color: #1f2937; }
-  .doc-body h3 { font-size: 15px; margin: 18px 0 6px; color: #111827; }
-  .doc-body p { margin: 0 0 8px; }
+  .sheet-title-right { font-size: 12px; opacity: .85; }
+  .sheet-formula {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #d4d4d4;
+    background: #fff;
+    color: #333;
+  }
+  .sheet-formula .addr {
+    border: 1px solid #d4d4d4;
+    border-radius: 2px;
+    padding: 2px 10px;
+    min-width: 56px;
+    text-align: center;
+    color: #333;
+  }
+  .sheet-formula .fx { color: #217346; font-style: italic; font-weight: 700; font-family: Georgia, serif; }
+  .sheet-formula .val {
+    flex: 1;
+    border: 1px solid #d4d4d4;
+    border-radius: 2px;
+    padding: 2px 10px;
+    font-family: Consolas, "Courier New", monospace;
+    color: #333;
+  }
+  .sheet-wrap { overflow-x: auto; }
+  .sheet-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 640px; }
+  .sheet-table th {
+    background: #f3f3f3;
+    color: #666;
+    font-weight: 600;
+    font-size: 12px;
+    border: 1px solid #d4d4d4;
+    padding: 3px 4px;
+    text-align: center;
+  }
+  .sheet-table td {
+    border: 1px solid #d4d4d4;
+    padding: 5px 8px;
+    color: #222;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sheet-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .sheet-table td.center { text-align: center; }
+  .sheet-table tr:first-child th { border-top: none; }
+  .sheet-table .total td { font-weight: 700; background: #f7fbf8; }
+  .sheet-table .sel { outline: 2px solid #217346; outline-offset: -2px; background: #eaf4ee; }
+  .sheet-status {
+    padding: 5px 14px;
+    font-size: 12px;
+    color: #666;
+    border-top: 1px solid #d4d4d4;
+    background: #fff;
+  }
+  .sheet-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 0 12px;
+    background: #f3f3f3;
+    border-top: 1px solid #d4d4d4;
+    font-size: 12px;
+  }
+  .sheet-tabs span { padding: 6px 16px; color: #555; }
+  .sheet-tabs .active { background: #217346; color: #fff; font-weight: 600; }
   .esc-hint {
     position: fixed;
     right: 14px;
@@ -245,25 +309,52 @@
     </div>
   </div>
 
-  <p class="hint">方向键 / WASD / 手指滑动 · 按 <kbd>Esc</kbd> 一键伪装成工作文档</p>
+  <p class="hint">方向键 / WASD / 手指滑动 · 按 <kbd>Esc</kbd> 一键伪装成财务表格</p>
 </div>
 
 <div id="boss" class="hidden">
-  <div class="doc">
-    <div class="doc-bar">2026年Q4部门工作总结.docx — 只读</div>
-    <div class="doc-body">
-      <h2>2026 年 Q4 部门工作总结</h2>
-      <p>本季度，部门围绕公司年度经营目标，持续推进各项重点工作，整体进展符合预期。现将主要工作情况总结如下：</p>
-      <h3>一、重点工作完成情况</h3>
-      <p>1. 项目推进：完成 A 系统二期需求梳理与方案评审，累计关闭需求单 36 项，按期交付率 92%。</p>
-      <p>2. 流程优化：梳理并优化报销与审批流程 4 项，平均审批时长缩短约 1.5 个工作日。</p>
-      <p>3. 团队协作：组织跨部门沟通会 6 次，形成会议纪要及跟进事项 28 条，均已闭环。</p>
-      <h3>二、存在的问题</h3>
-      <p>部分需求变更较为频繁，排期调整对整体节奏产生一定影响；跨部门信息同步仍存在滞后情况，需要进一步明确责任人及时间节点。</p>
-      <h3>三、下季度工作计划</h3>
-      <p>1. 持续跟进二期项目上线及验收工作；</p>
-      <p>2. 完善需求变更管理机制，规范变更评估流程；</p>
-      <p>3. 加强数据统计与分析，为管理决策提供支撑。</p>
+  <div class="sheet">
+    <div class="sheet-title">
+      <span>2026年Q4费用报销明细表.xlsx</span>
+      <span class="sheet-title-right">只读 · 已自动保存</span>
+    </div>
+    <div class="sheet-formula">
+      <span class="addr">E13</span>
+      <span class="fx">fx</span>
+      <span class="val">=SUM(E2:E12)</span>
+    </div>
+    <div class="sheet-wrap">
+      <table class="sheet-table">
+        <colgroup>
+          <col style="width:34px">
+          <col style="width:48px">
+          <col style="width:92px">
+          <col style="width:76px">
+          <col style="width:92px">
+          <col style="width:112px">
+          <col>
+        </colgroup>
+        <tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr>
+        <tr><th>1</th><td class="center">序号</td><td class="center">日期</td><td class="center">部门</td><td class="center">费用类型</td><td class="center">金额（元）</td><td class="center">备注</td></tr>
+        <tr><th>2</th><td class="center">1</td><td class="center">2026-10-08</td><td>市场部</td><td>差旅费</td><td class="num">3,260.00</td><td>北京出差</td></tr>
+        <tr><th>3</th><td class="center">2</td><td class="center">2026-10-12</td><td>研发部</td><td>办公用品</td><td class="num">1,458.50</td><td>键鼠耗材</td></tr>
+        <tr><th>4</th><td class="center">3</td><td class="center">2026-10-15</td><td>财务部</td><td>培训费</td><td class="num">4,800.00</td><td>报表实务培训</td></tr>
+        <tr><th>5</th><td class="center">4</td><td class="center">2026-10-21</td><td>行政部</td><td>物业水电</td><td class="num">6,320.00</td><td>10月摊销</td></tr>
+        <tr><th>6</th><td class="center">5</td><td class="center">2026-10-28</td><td>市场部</td><td>业务招待</td><td class="num">2,180.00</td><td>客户接待</td></tr>
+        <tr><th>7</th><td class="center">6</td><td class="center">2026-11-05</td><td>人事部</td><td>招聘费用</td><td class="num">1,500.00</td><td>招聘平台年费</td></tr>
+        <tr><th>8</th><td class="center">7</td><td class="center">2026-11-11</td><td>研发部</td><td>差旅费</td><td class="num">4,120.00</td><td>深圳出差</td></tr>
+        <tr><th>9</th><td class="center">8</td><td class="center">2026-11-18</td><td>财务部</td><td>审计费</td><td class="num">8,000.00</td><td>年审预付款</td></tr>
+        <tr><th>10</th><td class="center">9</td><td class="center">2026-11-25</td><td>行政部</td><td>办公用品</td><td class="num">980.00</td><td>打印耗材</td></tr>
+        <tr><th>11</th><td class="center">10</td><td class="center">2026-12-02</td><td>市场部</td><td>推广费</td><td class="num">9,500.00</td><td>线上投放</td></tr>
+        <tr><th>12</th><td class="center">11</td><td class="center">2026-12-09</td><td>研发部</td><td>云服务</td><td class="num">3,460.00</td><td>服务器续费</td></tr>
+        <tr class="total"><th>13</th><td></td><td></td><td></td><td class="center">合计</td><td class="num sel">45,578.50</td><td></td></tr>
+      </table>
+    </div>
+    <div class="sheet-status">就绪　平均值: 4,143.50　计数: 11　求和: 45,578.50</div>
+    <div class="sheet-tabs">
+      <span class="active">费用明细</span>
+      <span>预算对比</span>
+      <span>汇总</span>
     </div>
   </div>
   <div class="esc-hint">Esc</div>
