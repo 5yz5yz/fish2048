@@ -111,6 +111,22 @@
   .chip.turn { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; }
   .chip.turn.wait { background: #f6f1fd; color: #9a86b0; }
 
+  .undo-panel {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #faf5ff;
+    border: 1px solid #ede4fb;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .undo-text { flex: 1; margin: 0; font-size: 13px; color: #5b21b6; line-height: 1.5; }
+  .undo-buttons { display: flex; gap: 6px; flex-shrink: 0; }
+  .undo-buttons button { padding: 6px 12px; font-size: 12px; border-radius: 9px; box-shadow: none; }
+  #undoAcceptBtn { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; }
+
   .board-wrap {
     position: relative;
     width: 100%;
@@ -347,6 +363,14 @@
         <span id="roleChip" class="chip"></span>
         <span id="turnChip" class="chip turn"></span>
       </div>
+      <div id="undoPanel" class="undo-panel hidden">
+        <p id="undoText" class="undo-text"></p>
+        <div class="undo-buttons">
+          <button id="undoAcceptBtn" type="button">同意</button>
+          <button id="undoRejectBtn" type="button">拒绝</button>
+          <button id="undoCancelBtn" type="button">取消请求</button>
+        </div>
+      </div>
     </div>
 
     <div class="board-wrap">
@@ -456,6 +480,11 @@
   var roomCodeEl = document.getElementById('roomCode');
   var roleChip = document.getElementById('roleChip');
   var turnChip = document.getElementById('turnChip');
+  var undoPanel = document.getElementById('undoPanel');
+  var undoText = document.getElementById('undoText');
+  var undoAcceptBtn = document.getElementById('undoAcceptBtn');
+  var undoRejectBtn = document.getElementById('undoRejectBtn');
+  var undoCancelBtn = document.getElementById('undoCancelBtn');
   var copyCodeBtn = document.getElementById('copyCodeBtn');
   var copyLinkBtn = document.getElementById('copyLinkBtn');
   var undoBtn = document.getElementById('undoBtn');
@@ -508,6 +537,12 @@
   var seenMidCount = 0;
   var syncTimer = null;
   var toastTimer = null;
+  var undoState = null;
+  var undoRetryTimer = null;
+  var undoExpireTimer = null;
+  var doneUndo = {};
+  var doneUndoCount = 0;
+  var UNDO_TTL = 30000;
 
   /* ---------- 工具 ---------- */
 
@@ -794,6 +829,10 @@
     inRoom = false;
     clearSession();
     setHash('');
+    stopUndoTimers();
+    undoState = null;
+    doneUndo = {};
+    doneUndoCount = 0;
     disconnect();
     room = { code: '', topic: '', black: null, moves: [] };
     grid = [];
@@ -835,6 +874,12 @@
     if (!room.black) return '等待房主同步棋局，正在重试…';
     if (!oppPresent()) return '已连接，等待对方加入…';
     if (!oppOnline()) return '对方好像掉线了，等待重连…';
+    if (undoState) {
+      if (undoState.role === 'asker') {
+        return undoState.status === 'waiting' ? '等待对方同意悔棋…' : '正在完成悔棋…';
+      }
+      return undoState.status === 'waiting' ? '对方请求悔棋，请选择同意或拒绝' : '已同意悔棋，正在同步…';
+    }
     return '';
   }
 
@@ -909,6 +954,13 @@
           room.moves = m.moves;
         }
         recompute();
+        if (undoState) {
+          if ((undoState.role === 'asker' && undoState.status === 'committing') ||
+              undoState.seq !== room.moves.length) {
+            stopUndoTimers();
+            undoState = null;
+          }
+        }
         saveSession();
         renderAll();
       }
@@ -926,6 +978,10 @@
       var color = turn();
       if (color === myColor()) return; // 不该是对方下
       if (m.x < 0 || m.x >= SIZE || m.y < 0 || m.y >= SIZE || cellAt(m.x, m.y) !== 0 || winner) return;
+      if (undoState) {
+        stopUndoTimers();
+        undoState = null;
+      }
       room.moves.push([m.x, m.y]);
       recompute();
       saveSession();
@@ -934,22 +990,135 @@
       return;
     }
 
-    if (m.t === 'undo') {
-      var count = Math.max(1, Math.min(2, m.count | 0));
-      if (winner) return;
-      if (room.moves.length >= count) {
-        room.moves = room.moves.slice(0, room.moves.length - count);
-      } else {
-        room.moves = [];
+    if (m.t === 'undo-request') {
+      if (typeof m.reqId !== 'string' || m.reqId.length > 80 ||
+          (m.count !== 1 && m.count !== 2) || typeof m.seq !== 'number') return;
+      var cur = undoState;
+      if (cur && cur.role === 'responder' && cur.reqId === m.reqId) {
+        // 请求重发：已同意则重发同意，还没回应则保留询问。
+        if (cur.status === 'approved' && cur.seq === m.seq && cur.count === m.count && cur.from === m.from) {
+          publish({ t: 'undo-reply', reqId: cur.reqId, accept: true, count: cur.count, seq: cur.seq }).catch(function () {});
+        }
+        updateUI();
+        return;
       }
-      recompute();
-      saveSession();
-      renderAll();
+      if (cur || winner || !room.black || m.seq !== room.moves.length || room.moves.length === 0) {
+        publish({ t: 'undo-reply', reqId: m.reqId, accept: false }).catch(function () {});
+        return;
+      }
+      var incomingId = m.reqId;
+      undoState = {
+        role: 'responder',
+        reqId: incomingId,
+        count: m.count,
+        seq: m.seq,
+        from: m.from,
+        status: 'waiting'
+      };
+      stopUndoTimers();
+      undoExpireTimer = setTimeout(function () {
+        if (!undoState || undoState.role !== 'responder' || undoState.reqId !== incomingId || undoState.status !== 'waiting') return;
+        publish({ t: 'undo-reply', reqId: incomingId, accept: false }).catch(function () {});
+        stopUndoTimers();
+        undoState = null;
+        updateUI();
+        toast('悔棋请求已过期');
+      }, UNDO_TTL);
       updateUI();
       return;
     }
 
+    if (m.t === 'undo-cancel') {
+      if (undoState && undoState.role === 'responder' && undoState.reqId === m.reqId && undoState.from === m.from) {
+        stopUndoTimers();
+        undoState = null;
+        renderAll();
+        toast('对方已取消悔棋请求');
+      }
+      return;
+    }
+
+    if (m.t === 'undo-reply') {
+      if (!undoState || undoState.role !== 'asker' || undoState.reqId !== m.reqId ||
+          undoState.status !== 'waiting') return;
+      if (!m.accept) {
+        stopUndoTimers();
+        undoState = null;
+        updateUI();
+        toast('对方拒绝了悔棋');
+        return;
+      }
+      if (m.seq !== room.moves.length || m.count !== undoState.count) {
+        publish({ t: 'undo-cancel', reqId: undoState.reqId }).catch(function () {});
+        stopUndoTimers();
+        undoState = null;
+        updateUI();
+        toast('棋局已变化，悔棋已取消');
+        return;
+      }
+      var ask = undoState;
+      var undoCount = Math.min(ask.count, room.moves.length);
+      ask.status = 'committing';
+      room.moves = room.moves.slice(0, room.moves.length - undoCount);
+      recompute();
+      saveSession();
+      function retryCommit() {
+        if (undoState !== ask || ask.status !== 'committing') return;
+        publish({ t: 'undo-commit', reqId: ask.reqId, count: ask.count, seq: ask.seq }).catch(function () {});
+      }
+      stopUndoTimers();
+      undoRetryTimer = setInterval(retryCommit, 2000);
+      undoExpireTimer = setTimeout(function () {
+        if (undoState !== ask || ask.status !== 'committing') return;
+        stopUndoTimers();
+        undoState = null;
+        sendJoin();
+        updateUI();
+        toast('悔棋同步超时，正在重新同步棋局…');
+      }, UNDO_TTL);
+      retryCommit();
+      renderAll();
+      return;
+    }
+
+    if (m.t === 'undo-commit') {
+      if (typeof m.reqId !== 'string' || m.reqId.length > 80) return;
+      if (doneUndo[m.reqId]) {
+        publish({ t: 'undo-ack', reqId: m.reqId }).catch(function () {});
+        return;
+      }
+      if (!undoState || undoState.role !== 'responder' || undoState.status !== 'approved' ||
+          undoState.reqId !== m.reqId || undoState.from !== m.from) return;
+      if (m.seq !== room.moves.length || m.count !== undoState.count || undoState.seq !== m.seq) return;
+      var commitId = m.reqId;
+      var commitCount = Math.min(undoState.count, room.moves.length);
+      room.moves = room.moves.slice(0, room.moves.length - commitCount);
+      rememberDoneUndo(commitId);
+      stopUndoTimers();
+      undoState = null;
+      recompute();
+      saveSession();
+      renderAll();
+      publish({ t: 'undo-ack', reqId: commitId }).catch(function () {});
+      toast('悔棋成功');
+      return;
+    }
+
+    if (m.t === 'undo-ack') {
+      if (!undoState || undoState.role !== 'asker' || undoState.status !== 'committing' ||
+          undoState.reqId !== m.reqId) return;
+      stopUndoTimers();
+      undoState = null;
+      updateUI();
+      toast('悔棋成功');
+      return;
+    }
+
     if (m.t === 'restart') {
+      if (undoState) {
+        stopUndoTimers();
+        undoState = null;
+      }
       room.moves = [];
       recompute();
       saveSession();
@@ -987,20 +1156,132 @@
     });
   }
 
+  function stopUndoTimers() {
+    clearInterval(undoRetryTimer);
+    clearTimeout(undoExpireTimer);
+    undoRetryTimer = null;
+    undoExpireTimer = null;
+  }
+
+  function rememberDoneUndo(reqId) {
+    doneUndo[reqId] = 1;
+    if (++doneUndoCount > 200) {
+      doneUndo = {};
+      doneUndoCount = 0;
+      doneUndo[reqId] = 1;
+    }
+  }
+
   function undo() {
-    if (!inRoom || winner || !myColor() || !oppPresent() || room.moves.length === 0) return;
+    if (!inRoom) return;
+    if (winner) {
+      toast('棋局已结束，不能再悔棋');
+      return;
+    }
+    if (undoState) {
+      toast(undoState.role === 'asker' ? '已发出悔棋请求，等待对方同意' : '请先处理对方的悔棋请求');
+      return;
+    }
+    if (!myColor() || !oppPresent()) {
+      toast(waitingReason() || '对方还没加入房间');
+      return;
+    }
+    var reason = waitingReason();
+    if (reason) {
+      toast(reason);
+      return;
+    }
+    if (room.moves.length === 0) {
+      toast('还没有棋子可以悔');
+      return;
+    }
+
     var myTurn = turn() === myColor();
     var count = Math.min(myTurn ? 2 : 1, room.moves.length);
-    room.moves = room.moves.slice(0, room.moves.length - count);
-    recompute();
-    saveSession();
-    renderAll();
+    var reqId = genPid();
+    var ask = {
+      role: 'asker',
+      reqId: reqId,
+      count: count,
+      seq: room.moves.length,
+      status: 'waiting'
+    };
+    undoState = ask;
+
+    function retryRequest() {
+      if (undoState !== ask || ask.status !== 'waiting') return;
+      publish({ t: 'undo-request', reqId: reqId, count: count, seq: ask.seq }).catch(function () {});
+    }
+    stopUndoTimers();
+    undoRetryTimer = setInterval(retryRequest, 2000);
+    undoExpireTimer = setTimeout(function () {
+      if (undoState !== ask || ask.status !== 'waiting') return;
+      publish({ t: 'undo-cancel', reqId: reqId }).catch(function () {});
+      stopUndoTimers();
+      undoState = null;
+      updateUI();
+      toast('对方未回应，悔棋请求已取消');
+    }, UNDO_TTL);
+    retryRequest();
     updateUI();
-    publish({ t: 'undo', count: count }).catch(function () {});
+  }
+
+  function acceptUndo() {
+    if (!undoState || undoState.role !== 'responder' || undoState.status !== 'waiting') return;
+    var rep = undoState;
+    if (rep.seq !== room.moves.length) {
+      publish({ t: 'undo-reply', reqId: rep.reqId, accept: false }).catch(function () {});
+      stopUndoTimers();
+      undoState = null;
+      updateUI();
+      toast('棋局已变化，无法悔棋');
+      return;
+    }
+    rep.status = 'approved';
+
+    function retryReply() {
+      if (undoState !== rep || rep.status !== 'approved') return;
+      publish({ t: 'undo-reply', reqId: rep.reqId, accept: true, count: rep.count, seq: rep.seq }).catch(function () {});
+    }
+    stopUndoTimers();
+    undoRetryTimer = setInterval(retryReply, 2000);
+    undoExpireTimer = setTimeout(function () {
+      if (undoState !== rep || rep.status !== 'approved') return;
+      stopUndoTimers();
+      undoState = null;
+      updateUI();
+      toast('悔棋同步超时，棋局保持不变');
+    }, UNDO_TTL);
+    retryReply();
+    updateUI();
+  }
+
+  function rejectUndo() {
+    if (!undoState || undoState.role !== 'responder' || undoState.status !== 'waiting') return;
+    var reqId = undoState.reqId;
+    publish({ t: 'undo-reply', reqId: reqId, accept: false }).catch(function () {});
+    stopUndoTimers();
+    undoState = null;
+    updateUI();
+    toast('已拒绝悔棋');
+  }
+
+  function cancelUndoRequest() {
+    if (!undoState || undoState.role !== 'asker' || undoState.status !== 'waiting') return;
+    var reqId = undoState.reqId;
+    publish({ t: 'undo-cancel', reqId: reqId }).catch(function () {});
+    stopUndoTimers();
+    undoState = null;
+    updateUI();
+    toast('已取消悔棋请求');
   }
 
   function restart() {
     if (!inRoom) return;
+    if (undoState) {
+      toast('请先处理悔棋请求');
+      return;
+    }
     room.moves = [];
     recompute();
     saveSession();
@@ -1053,6 +1334,30 @@
       winOverlay.classList.remove('hidden');
     } else {
       winOverlay.classList.add('hidden');
+    }
+    renderUndoPanel();
+  }
+
+  function renderUndoPanel() {
+    if (!undoState) {
+      undoPanel.classList.add('hidden');
+      return;
+    }
+    var asking = undoState.role === 'asker';
+    var deciding = !asking && undoState.status === 'waiting';
+    var waitingReply = asking && undoState.status === 'waiting';
+    undoPanel.classList.remove('hidden');
+    undoAcceptBtn.classList.toggle('hidden', !deciding);
+    undoRejectBtn.classList.toggle('hidden', !deciding);
+    undoCancelBtn.classList.toggle('hidden', !waitingReply);
+    if (asking) {
+      undoText.textContent = undoState.status === 'waiting'
+        ? '已申请悔棋（撤回最近 ' + undoState.count + ' 手），等待对方同意…'
+        : '对方已同意，正在完成悔棋…';
+    } else {
+      undoText.textContent = undoState.status === 'waiting'
+        ? '对方申请悔棋（撤回最近 ' + undoState.count + ' 手），是否同意？'
+        : '已同意，正在悔棋…';
     }
   }
 
@@ -1243,6 +1548,9 @@
   });
 
   undoBtn.addEventListener('click', function () { undo(); undoBtn.blur(); });
+  undoAcceptBtn.addEventListener('click', function () { acceptUndo(); undoAcceptBtn.blur(); });
+  undoRejectBtn.addEventListener('click', function () { rejectUndo(); undoRejectBtn.blur(); });
+  undoCancelBtn.addEventListener('click', function () { cancelUndoRequest(); undoCancelBtn.blur(); });
   restartBtn.addEventListener('click', function () { restart(); restartBtn.blur(); });
   winRestartBtn.addEventListener('click', function () { restart(); winRestartBtn.blur(); });
   leaveBtn.addEventListener('click', function () { leaveRoom(); leaveBtn.blur(); });
