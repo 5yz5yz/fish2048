@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>摸鱼五子棋</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(160deg, #fdf2f8 0%, #ede9fe 100%);
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    color: #4a3b5c;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .hidden { display: none !important; }
+
+  #app { width: min(94vw, 480px); padding: 16px 0; }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+  h1 { font-size: 24px; margin: 0; letter-spacing: 1px; color: #6d28d9; white-space: nowrap; }
+  .nav { display: flex; gap: 6px; }
+
+  button, a.btn {
+    font-family: inherit;
+    cursor: pointer;
+    border: none;
+    border-radius: 12px;
+    padding: 9px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    background: #fff;
+    color: #6d28d9;
+    box-shadow: 0 4px 12px rgba(139, 92, 246, .15);
+    transition: transform .1s ease;
+  }
+  a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+  button:hover, a.btn:hover { transform: translateY(-1px); }
+  button:active, a.btn:active { transform: translateY(1px) scale(.98); }
+  a.btn.sm { padding: 7px 12px; font-size: 13px; }
+  button.mini { padding: 5px 10px; font-size: 12px; border-radius: 9px; background: #f6f1fd; color: #6d28d9; box-shadow: none; }
+  button.primary { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; padding: 11px 28px; font-size: 15px; }
+
+  .card {
+    background: #fff;
+    border-radius: 16px;
+    padding: 18px 16px;
+    box-shadow: 0 6px 20px rgba(139, 92, 246, .14);
+  }
+  .lobby { text-align: center; }
+  .lobby h2 { margin: 0 0 6px; font-size: 19px; color: #5b21b6; }
+  .lobby-desc { font-size: 13px; color: #8b7aa3; line-height: 1.7; margin: 0 0 16px; }
+  .or { font-size: 12px; color: #b3a4c6; margin: 14px 0; }
+  .join-row { display: flex; gap: 8px; }
+  #joinInput {
+    flex: 1;
+    min-width: 0;
+    font-family: inherit;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 4px;
+    text-align: center;
+    text-transform: uppercase;
+    padding: 10px 8px;
+    border-radius: 12px;
+    border: 1px solid #e3d7f5;
+    background: #fbf8ff;
+    color: #5b21b6;
+    outline: none;
+  }
+  #joinInput:focus { border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167, 139, 250, .2); }
+  .lobby-msg { font-size: 13px; color: #e11d48; margin: 12px 0 0; }
+
+  .room-card {
+    background: #fff;
+    border-radius: 16px;
+    padding: 12px 14px;
+    box-shadow: 0 6px 20px rgba(139, 92, 246, .14);
+    margin-bottom: 12px;
+  }
+  .room-row { display: flex; align-items: center; gap: 8px; }
+  .room-label { font-size: 12px; color: #9a86b0; }
+  .room-code {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 4px;
+    color: #5b21b6;
+    margin-right: auto;
+  }
+  .room-status-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .chip {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #f6f1fd;
+    color: #6d28d9;
+    white-space: nowrap;
+  }
+  .chip.turn { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; }
+  .chip.turn.wait { background: #f6f1fd; color: #9a86b0; }
+
+  .board-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    margin-bottom: 12px;
+  }
+  #board {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border-radius: 16px;
+    touch-action: none;
+    cursor: pointer;
+  }
+  .emoji-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    border-radius: 16px;
+    z-index: 4;
+  }
+  .emoji-float {
+    position: absolute;
+    bottom: 10%;
+    font-size: 42px;
+    animation: floatUp 2.2s ease-out forwards;
+  }
+  @keyframes floatUp {
+    0%   { transform: translateY(0) scale(.4); opacity: 0; }
+    15%  { transform: translateY(-10px) scale(1.15); opacity: 1; }
+    100% { transform: translateY(-190px) scale(1); opacity: 0; }
+  }
+  .board-overlay {
+    position: absolute;
+    inset: 0;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, .86);
+    backdrop-filter: blur(3px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    z-index: 6;
+    text-align: center;
+    padding: 16px;
+  }
+  #winText { font-size: 20px; font-weight: 800; color: #5b21b6; margin: 0; }
+  #winRestartBtn { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; padding: 11px 26px; font-size: 15px; }
+
+  .room-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+  .room-actions button { flex: 1; padding: 10px 0; font-size: 14px; }
+  .emoji-row { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+  .emoji-row button { padding: 7px 10px; font-size: 18px; border-radius: 12px; line-height: 1; }
+
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    transform: translateX(-50%);
+    background: rgba(74, 59, 92, .92);
+    color: #fff;
+    font-size: 13px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    z-index: 50;
+    pointer-events: none;
+    transition: opacity .3s ease;
+    white-space: nowrap;
+  }
+
+  .hint {
+    margin: 12px 0 0;
+    text-align: center;
+    font-size: 12px;
+    color: #9a86b0;
+    line-height: 1.7;
+  }
+  kbd {
+    background: #fff;
+    border: 1px solid #e3d7f5;
+    border-radius: 6px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-family: inherit;
+    color: #6d28d9;
+  }
+
+  /* 伪装成财务表格的“老板键”界面 */
+  #boss {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: #fff;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    padding: 0;
+    overflow: hidden;
+  }
+  .sheet {
+    width: 100%;
+    height: 100%;
+    background: #fff;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    font-family: "DengXian", "等线", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .sheet-title {
+    background: #217346;
+    color: #fff;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+  }
+  .sheet-title-right { font-size: 12px; opacity: .85; }
+  .sheet-formula {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #d4d4d4;
+    background: #fff;
+    color: #333;
+  }
+  .sheet-formula .addr {
+    border: 1px solid #d4d4d4;
+    border-radius: 2px;
+    padding: 2px 10px;
+    min-width: 56px;
+    text-align: center;
+    color: #333;
+  }
+  .sheet-formula .fx { color: #217346; font-style: italic; font-weight: 700; font-family: Georgia, serif; }
+  .sheet-formula .val {
+    flex: 1;
+    border: 1px solid #d4d4d4;
+    border-radius: 2px;
+    padding: 2px 10px;
+    font-family: Consolas, "Courier New", monospace;
+    color: #333;
+  }
+  .sheet-wrap { flex: 1; overflow: auto; background: #fff; }
+  .sheet-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 640px; }
+  .sheet-table th {
+    background: #f3f3f3;
+    color: #666;
+    font-weight: 600;
+    font-size: 12px;
+    border: 1px solid #d4d4d4;
+    padding: 3px 4px;
+    text-align: center;
+  }
+  .sheet-table td {
+    border: 1px solid #d4d4d4;
+    padding: 5px 8px;
+    color: #222;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sheet-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .sheet-table td.center { text-align: center; }
+  .sheet-table tr:first-child th { border-top: none; }
+  .sheet-table .total td { font-weight: 700; background: #f7fbf8; }
+  .sheet-table .sel { outline: 2px solid #217346; outline-offset: -2px; background: #eaf4ee; }
+  .sheet-status {
+    padding: 5px 14px;
+    font-size: 12px;
+    color: #666;
+    border-top: 1px solid #d4d4d4;
+    background: #fff;
+  }
+  .sheet-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 0 12px;
+    background: #f3f3f3;
+    border-top: 1px solid #d4d4d4;
+    font-size: 12px;
+  }
+  .sheet-tabs span { padding: 6px 16px; color: #555; }
+  .sheet-tabs .active { background: #217346; color: #fff; font-weight: 600; }
+  .esc-hint {
+    position: fixed;
+    right: 14px;
+    bottom: 10px;
+    font-size: 12px;
+    color: #9ca3af;
+    opacity: .55;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>⚫ 摸鱼五子棋 ⚪</h1>
+    <div class="nav">
+      <a class="btn sm" href="index.html">🐱 2048</a>
+      <a class="btn sm" href="tetris.html">🧱 方块</a>
+      <a class="btn sm" href="stock.html">📈 看盘</a>
+    </div>
+  </header>
+
+  <div id="lobby" class="card lobby">
+    <h2>双人五子棋 · 跨网络对战</h2>
+    <p class="lobby-desc">一个人创建房间拿到房间号，发给对方；<br>对方在另一台手机/电脑输入房间号加入即可，不用在同一个 Wi-Fi。</p>
+    <button id="createBtn" class="primary" type="button">✨ 创建房间</button>
+    <div class="or">— 或输入对方的房间号 —</div>
+    <div class="join-row">
+      <input id="joinInput" type="text" maxlength="8" autocomplete="off" placeholder="房间号">
+      <button id="joinBtn" type="button">加入房间</button>
+    </div>
+    <p id="lobbyMsg" class="lobby-msg hidden"></p>
+  </div>
+
+  <div id="roomView" class="hidden">
+    <div class="room-card">
+      <div class="room-row">
+        <span class="room-label">房间号</span>
+        <span id="roomCode" class="room-code"></span>
+        <button id="copyCodeBtn" class="mini" type="button">复制房间号</button>
+        <button id="copyLinkBtn" class="mini" type="button">复制链接</button>
+      </div>
+      <div class="room-status-row">
+        <span id="roleChip" class="chip"></span>
+        <span id="turnChip" class="chip turn"></span>
+      </div>
+    </div>
+
+    <div class="board-wrap">
+      <canvas id="board"></canvas>
+      <div class="emoji-layer" id="emojiLayer"></div>
+      <div id="winOverlay" class="board-overlay hidden">
+        <p id="winText"></p>
+        <button id="winRestartBtn" type="button">🔄 再来一局</button>
+      </div>
+    </div>
+
+    <div class="room-actions">
+      <button id="undoBtn" type="button">↩︎ 悔棋</button>
+      <button id="restartBtn" type="button">🔄 重开</button>
+      <button id="leaveBtn" type="button">🚪 离开</button>
+    </div>
+
+    <div class="emoji-row" id="emojiRow">
+      <button type="button" data-e="👍">👍</button>
+      <button type="button" data-e="😂">😂</button>
+      <button type="button" data-e="😘">😘</button>
+      <button type="button" data-e="😡">😡</button>
+      <button type="button" data-e="🤔">🤔</button>
+      <button type="button" data-e="💪">💪</button>
+      <button type="button" data-e="🎉">🎉</button>
+      <button type="button" data-e="❤️">❤️</button>
+      <button type="button" data-e="🐱">🐱</button>
+      <button type="button" data-e="⚡">⚡</button>
+    </div>
+  </div>
+
+  <p class="hint">按 <kbd>Esc</kbd> 一键伪装成财务表格</p>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<div id="boss" class="hidden">
+  <div class="sheet">
+    <div class="sheet-title">
+      <span>2026年Q4费用报销明细表.xlsx</span>
+      <span class="sheet-title-right">只读 · 已自动保存</span>
+    </div>
+    <div class="sheet-formula">
+      <span class="addr">E13</span>
+      <span class="fx">fx</span>
+      <span class="val">=SUM(E2:E12)</span>
+    </div>
+    <div class="sheet-wrap">
+      <table class="sheet-table">
+        <colgroup>
+          <col style="width:34px">
+          <col style="width:48px">
+          <col style="width:92px">
+          <col style="width:76px">
+          <col style="width:92px">
+          <col style="width:112px">
+          <col>
+        </colgroup>
+        <tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr>
+        <tr><th>1</th><td class="center">序号</td><td class="center">日期</td><td class="center">部门</td><td class="center">费用类型</td><td class="center">金额（元）</td><td class="center">备注</td></tr>
+        <tr><th>2</th><td class="center">1</td><td class="center">2026-10-08</td><td>市场部</td><td>差旅费</td><td class="num">3,260.00</td><td>北京出差</td></tr>
+        <tr><th>3</th><td class="center">2</td><td class="center">2026-10-12</td><td>研发部</td><td>办公用品</td><td class="num">1,458.50</td><td>键鼠耗材</td></tr>
+        <tr><th>4</th><td class="center">3</td><td class="center">2026-10-15</td><td>财务部</td><td>培训费</td><td class="num">4,800.00</td><td>报表实务培训</td></tr>
+        <tr><th>5</th><td class="center">4</td><td class="center">2026-10-21</td><td>行政部</td><td>物业水电</td><td class="num">6,320.00</td><td>10月摊销</td></tr>
+        <tr><th>6</th><td class="center">5</td><td class="center">2026-10-28</td><td>市场部</td><td>业务招待</td><td class="num">2,180.00</td><td>客户接待</td></tr>
+        <tr><th>7</th><td class="center">6</td><td class="center">2026-11-05</td><td>人事部</td><td>招聘费用</td><td class="num">1,500.00</td><td>招聘平台年费</td></tr>
+        <tr><th>8</th><td class="center">7</td><td class="center">2026-11-11</td><td>研发部</td><td>差旅费</td><td class="num">4,120.00</td><td>深圳出差</td></tr>
+        <tr><th>9</th><td class="center">8</td><td class="center">2026-11-18</td><td>财务部</td><td>审计费</td><td class="num">8,000.00</td><td>年审预付款</td></tr>
+        <tr><th>10</th><td class="center">9</td><td class="center">2026-11-25</td><td>行政部</td><td>办公用品</td><td class="num">980.00</td><td>打印耗材</td></tr>
+        <tr><th>11</th><td class="center">10</td><td class="center">2026-12-02</td><td>市场部</td><td>推广费</td><td class="num">9,500.00</td><td>线上投放</td></tr>
+        <tr><th>12</th><td class="center">11</td><td class="center">2026-12-09</td><td>研发部</td><td>云服务</td><td class="num">3,460.00</td><td>服务器续费</td></tr>
+        <tr class="total"><th>13</th><td></td><td></td><td></td><td class="center">合计</td><td class="num sel">45,578.50</td><td></td></tr>
+      </table>
+    </div>
+    <div class="sheet-status">就绪　平均值: 4,143.50　计数: 11　求和: 45,578.50</div>
+    <div class="sheet-tabs">
+      <span class="active">费用明细</span>
+      <span>预算对比</span>
+      <span>汇总</span>
+    </div>
+  </div>
+  <div class="esc-hint">Esc</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var SIZE = 15;
+  var NTFY = 'https://ntfy.sh/';
+  var WSS = 'wss://ntfy.sh/';
+  var TOPIC_PREFIX = 'fish-gomoku-';
+  var STORE_SESSION = 'fish_gomoku_session';
+  var CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  var OFFLINE_MS = 30000;
+
+  var lobby = document.getElementById('lobby');
+  var lobbyMsg = document.getElementById('lobbyMsg');
+  var roomView = document.getElementById('roomView');
+  var createBtn = document.getElementById('createBtn');
+  var joinInput = document.getElementById('joinInput');
+  var joinBtn = document.getElementById('joinBtn');
+  var roomCodeEl = document.getElementById('roomCode');
+  var roleChip = document.getElementById('roleChip');
+  var turnChip = document.getElementById('turnChip');
+  var copyCodeBtn = document.getElementById('copyCodeBtn');
+  var copyLinkBtn = document.getElementById('copyLinkBtn');
+  var undoBtn = document.getElementById('undoBtn');
+  var restartBtn = document.getElementById('restartBtn');
+  var leaveBtn = document.getElementById('leaveBtn');
+  var winOverlay = document.getElementById('winOverlay');
+  var winText = document.getElementById('winText');
+  var winRestartBtn = document.getElementById('winRestartBtn');
+  var emojiLayer = document.getElementById('emojiLayer');
+  var emojiRow = document.getElementById('emojiRow');
+  var toastEl = document.getElementById('toast');
+  var boardCanvas = document.getElementById('board');
+  var ctx = boardCanvas.getContext('2d');
+  var bossEl = document.getElementById('boss');
+
+  /* ---------- 状态 ---------- */
+
+  var me = { pid: null };
+  var room = {
+    code: '',
+    topic: '',
+    black: null,     // 黑棋（先手 / 房主）的 pid
+    moves: []        // [[x, y], ...] 偶数步黑、奇数步白
+  };
+  var grid = [];        // 15x15：0 空 / 1 黑 / 2 白
+  var winner = null;    // 'black' | 'white' | null
+  var winCells = null;  // 获胜的 5+ 个点
+  var inRoom = false;
+  var oppLastSeen = 0;
+  var hoverCell = null;
+  var bossMode = false;
+
+  var ws = null;
+  var wsConnected = false;
+  var seenIds = {};
+  var seenCount = 0;
+  var syncTimer = null;
+  var toastTimer = null;
+
+  /* ---------- 工具 ---------- */
+
+  function genPid() {
+    return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  }
+
+  function genCode() {
+    var s = '';
+    for (var i = 0; i < 4; i++) s += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    return s;
+  }
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.remove('hidden');
+    toastEl.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.style.opacity = '0';
+      setTimeout(function () { toastEl.classList.add('hidden'); }, 320);
+    }, 1900);
+  }
+
+  function copyText(text, okMsg) {
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast(okMsg); }
+      catch (e) { toast('复制失败，请手动复制'); }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(okMsg); }, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  /* ---------- 房间与连接 ---------- */
+
+  function publish(obj) {
+    if (!room.topic) return Promise.resolve();
+    obj.from = me.pid;
+    return fetch(NTFY + room.topic, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(obj)
+    }).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+    });
+  }
+
+  function sendJoin() {
+    publish({ t: 'join' }).catch(function () {});
+  }
+
+  function sendSync() {
+    publish({ t: 'sync', black: room.black, moves: room.moves }).catch(function () {});
+  }
+
+  function connectWS() {
+    if (ws) {
+      try { ws.onclose = null; ws.close(); } catch (e) {}
+    }
+    var sock = new WebSocket(WSS + room.topic + '/ws');
+    ws = sock;
+    sock.onopen = function () {
+      if (ws !== sock) return;
+      wsConnected = true;
+      sendJoin();
+    };
+    sock.onclose = function () {
+      if (ws !== sock) return;
+      wsConnected = false;
+      setTimeout(function () {
+        if (inRoom && ws === sock) connectWS();
+      }, 2000);
+    };
+    sock.onerror = function () {
+      try { sock.close(); } catch (e) {}
+    };
+    sock.onmessage = function (ev) {
+      if (ws !== sock) return;
+      var data;
+      try { data = JSON.parse(ev.data); } catch (e) { return; }
+      if (!data || data.event !== 'message' || !data.id) return;
+      if (seenIds[data.id]) return;
+      seenIds[data.id] = 1;
+      if (++seenCount > 500) { seenIds = {}; seenCount = 0; seenIds[data.id] = 1; }
+      var m;
+      try { m = JSON.parse(data.message); } catch (e) { return; }
+      if (m && typeof m === 'object' && m.from) onMsg(m);
+    };
+  }
+
+  function saveSession() {
+    try {
+      sessionStorage.setItem(STORE_SESSION, JSON.stringify({
+        code: room.code,
+        pid: me.pid,
+        black: room.black,
+        moves: room.moves
+      }));
+    } catch (e) {}
+  }
+
+  function clearSession() {
+    try { sessionStorage.removeItem(STORE_SESSION); } catch (e) {}
+  }
+
+  function setHash(code) {
+    try {
+      if (code) history.replaceState(null, '', '#room=' + code);
+      else history.replaceState(null, '', location.pathname + location.search);
+    } catch (e) {}
+  }
+
+  function enterRoomUI() {
+    lobby.classList.add('hidden');
+    roomView.classList.remove('hidden');
+    roomCodeEl.textContent = room.code;
+    drawBoard();
+    updateUI();
+  }
+
+  function createRoom() {
+    me.pid = genPid();
+    room.code = genCode();
+    room.topic = TOPIC_PREFIX + room.code;
+    room.black = me.pid;
+    room.moves = [];
+    oppLastSeen = 0;
+    inRoom = true;
+    recompute();
+    saveSession();
+    setHash(room.code);
+    enterRoomUI();
+    connectWS();
+  }
+
+  function joinRoom(rawCode) {
+    var code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 4 || code.length > 8) {
+      lobbyMsg.textContent = '房间号是 4 位字母数字，比如 K7QP';
+      lobbyMsg.classList.remove('hidden');
+      return;
+    }
+    lobbyMsg.classList.add('hidden');
+    me.pid = genPid();
+    room.code = code;
+    room.topic = TOPIC_PREFIX + code;
+    room.black = null;
+    room.moves = [];
+    oppLastSeen = 0;
+    inRoom = true;
+    recompute();
+    saveSession();
+    setHash(code);
+    enterRoomUI();
+    connectWS();
+  }
+
+  function restoreSession(s) {
+    me.pid = s.pid;
+    room.code = s.code;
+    room.topic = TOPIC_PREFIX + s.code;
+    room.black = s.black;
+    room.moves = Array.isArray(s.moves) ? s.moves : [];
+    oppLastSeen = 0;
+    inRoom = true;
+    recompute();
+    setHash(room.code);
+    enterRoomUI();
+    connectWS();
+  }
+
+  function leaveRoom() {
+    inRoom = false;
+    clearSession();
+    setHash('');
+    if (ws) {
+      try { ws.onclose = null; ws.close(); } catch (e) {}
+      ws = null;
+    }
+    room = { code: '', topic: '', black: null, moves: [] };
+    grid = [];
+    winner = null;
+    winCells = null;
+    oppLastSeen = 0;
+    winOverlay.classList.add('hidden');
+    roomView.classList.add('hidden');
+    lobby.classList.remove('hidden');
+  }
+
+  /* ---------- 棋局逻辑 ---------- */
+
+  function myColor() {
+    if (!room.black) return null;
+    return me.pid === room.black ? 'black' : 'white';
+  }
+
+  function turn() {
+    return room.moves.length % 2 === 0 ? 'black' : 'white';
+  }
+
+  function oppPresent() {
+    return oppLastSeen > 0;
+  }
+
+  function oppOnline() {
+    return oppLastSeen > 0 && (Date.now() - oppLastSeen < OFFLINE_MS);
+  }
+
+  function canPlay() {
+    return inRoom && !!myColor() && oppPresent() && !winner && turn() === myColor();
+  }
+
+  function cellAt(x, y) {
+    return (grid[y] && grid[y][x]) || 0;
+  }
+
+  function recompute() {
+    grid = [];
+    for (var r = 0; r < SIZE; r++) {
+      grid.push(new Array(SIZE).fill(0));
+    }
+    winner = null;
+    winCells = null;
+    var last = null;
+    for (var i = 0; i < room.moves.length; i++) {
+      var mv = room.moves[i];
+      if (!mv || mv.length !== 2) continue;
+      var x = mv[0], y = mv[1];
+      if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) continue;
+      grid[y][x] = i % 2 === 0 ? 1 : 2;
+      last = { x: x, y: y, v: i % 2 === 0 ? 1 : 2 };
+    }
+    if (!last) return;
+    var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+    for (var d = 0; d < dirs.length; d++) {
+      var dx = dirs[d][0], dy = dirs[d][1];
+      var cells = [[last.x, last.y]];
+      var cx = last.x + dx, cy = last.y + dy;
+      while (cx >= 0 && cx < SIZE && cy >= 0 && cy < SIZE && grid[cy][cx] === last.v) {
+        cells.push([cx, cy]);
+        cx += dx; cy += dy;
+      }
+      cx = last.x - dx; cy = last.y - dy;
+      while (cx >= 0 && cx < SIZE && cy >= 0 && cy < SIZE && grid[cy][cx] === last.v) {
+        cells.unshift([cx, cy]);
+        cx -= dx; cy -= dy;
+      }
+      if (cells.length >= 5) {
+        winner = last.v === 1 ? 'black' : 'white';
+        winCells = cells;
+        break;
+      }
+    }
+  }
+
+  /* ---------- 消息处理 ---------- */
+
+  function onMsg(m) {
+    if (m.from === me.pid) return;
+    oppLastSeen = Date.now();
+    var my = myColor();
+
+    if (m.t === 'join') {
+      // 对方（重新）进入房间：把我的状态同步过去（稍微延迟合并重复 join）
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(function () {
+        if (inRoom && room.black) sendSync();
+      }, 150);
+      updateUI();
+      return;
+    }
+
+    if (m.t === 'sync') {
+      if (me.pid !== m.black) {
+        room.black = m.black;
+        if (Array.isArray(m.moves) && m.moves.length >= room.moves.length) {
+          room.moves = m.moves;
+        }
+        recompute();
+        saveSession();
+        renderAll();
+      }
+      updateUI();
+      return;
+    }
+
+    if (m.t === 'move') {
+      // 对方落子
+      if (m.seq !== room.moves.length) {
+        // 步数对不上，请求同步
+        sendJoin();
+        return;
+      }
+      var color = turn();
+      if (color === myColor()) return; // 不该是对方下
+      if (m.x < 0 || m.x >= SIZE || m.y < 0 || m.y >= SIZE || cellAt(m.x, m.y) !== 0 || winner) return;
+      room.moves.push([m.x, m.y]);
+      recompute();
+      saveSession();
+      renderAll();
+      updateUI();
+      return;
+    }
+
+    if (m.t === 'undo') {
+      var count = Math.max(1, Math.min(2, m.count | 0));
+      if (winner) return;
+      if (room.moves.length >= count) {
+        room.moves = room.moves.slice(0, room.moves.length - count);
+      } else {
+        room.moves = [];
+      }
+      recompute();
+      saveSession();
+      renderAll();
+      updateUI();
+      return;
+    }
+
+    if (m.t === 'restart') {
+      room.moves = [];
+      recompute();
+      saveSession();
+      renderAll();
+      updateUI();
+      return;
+    }
+
+    if (m.t === 'emoji') {
+      if (typeof m.e === 'string' && m.e.length <= 8) showEmoji(m.e);
+      return;
+    }
+
+    // ping 等：只更新在线状态
+    updateUI();
+  }
+
+  /* ---------- 玩家操作 ---------- */
+
+  function placeAt(x, y) {
+    if (!inRoom) return;
+    if (!canPlay()) {
+      if (!oppPresent()) toast('等对方加入房间再下哦');
+      else if (!winner) toast('还没轮到你下');
+      return;
+    }
+    if (cellAt(x, y) !== 0) return;
+    var seq = room.moves.length;
+    room.moves.push([x, y]);
+    recompute();
+    saveSession();
+    renderAll();
+    updateUI();
+    publish({ t: 'move', x: x, y: y, seq: seq }).catch(function () {
+      toast('网络不好，这步可能没发出去');
+    });
+  }
+
+  function undo() {
+    if (!inRoom || winner || !myColor() || !oppPresent() || room.moves.length === 0) return;
+    var myTurn = turn() === myColor();
+    var count = Math.min(myTurn ? 2 : 1, room.moves.length);
+    room.moves = room.moves.slice(0, room.moves.length - count);
+    recompute();
+    saveSession();
+    renderAll();
+    updateUI();
+    publish({ t: 'undo', count: count }).catch(function () {});
+  }
+
+  function restart() {
+    if (!inRoom) return;
+    room.moves = [];
+    recompute();
+    saveSession();
+    renderAll();
+    updateUI();
+    publish({ t: 'restart' }).catch(function () {});
+  }
+
+  function showEmoji(e) {
+    var span = document.createElement('span');
+    span.className = 'emoji-float';
+    span.textContent = e;
+    span.style.left = (12 + Math.random() * 66) + '%';
+    emojiLayer.appendChild(span);
+    setTimeout(function () { span.remove(); }, 2300);
+  }
+
+  /* ---------- 界面更新 ---------- */
+
+  function renderAll() {
+    drawBoard();
+    updateUI();
+  }
+
+  function updateUI() {
+    if (!inRoom) return;
+    var my = myColor();
+    if (my) {
+      roleChip.textContent = my === 'black' ? '你是 ● 黑棋（先手）' : '你是 ○ 白棋（后手）';
+    } else {
+      roleChip.textContent = '连接中…';
+    }
+
+    var txt, waiting = false;
+    if (!oppPresent()) {
+      if (me.pid === room.black) txt = '等待对方加入… 把房间号发给 TA 吧';
+      else txt = '正在连接房间…';
+      waiting = true;
+    } else if (winner) {
+      txt = winner === my ? '🎉 你赢了！' : '😿 对方赢了';
+    } else if (!oppOnline()) {
+      txt = '😴 对方好像掉线了，等待重连…';
+      waiting = true;
+    } else if (canPlay()) {
+      txt = '轮到你下 ' + (my === 'black' ? '●' : '○');
+    } else {
+      txt = '等待对方下…';
+      waiting = true;
+    }
+    turnChip.textContent = txt;
+    turnChip.classList.toggle('wait', waiting);
+
+    if (winner && my) {
+      winText.textContent = winner === my ? '🎉 五子连珠，你赢啦！' : '😿 对方先连成五子';
+      winOverlay.classList.remove('hidden');
+    } else {
+      winOverlay.classList.add('hidden');
+    }
+  }
+
+  /* ---------- 棋盘绘制 ---------- */
+
+  function roundRect(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function drawStone(c, cx, cy, r, color, alpha) {
+    if (alpha !== undefined) c.globalAlpha = alpha;
+    c.save();
+    c.shadowColor = 'rgba(60, 30, 80, .30)';
+    c.shadowBlur = r * 0.45;
+    c.shadowOffsetY = r * 0.18;
+    var g = c.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
+    if (color === 'black') {
+      g.addColorStop(0, '#8d7bb5');
+      g.addColorStop(0.45, '#4b3a6e');
+      g.addColorStop(1, '#221733');
+    } else {
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.6, '#f6f1ff');
+      g.addColorStop(1, '#cfc2e8');
+    }
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.fillStyle = g;
+    c.fill();
+    c.restore();
+    if (color === 'white') {
+      c.beginPath();
+      c.arc(cx, cy, r, 0, Math.PI * 2);
+      c.strokeStyle = 'rgba(139, 110, 180, .55)';
+      c.lineWidth = 1;
+      c.stroke();
+    }
+    c.beginPath();
+    c.ellipse(cx - r * 0.32, cy - r * 0.38, r * 0.28, r * 0.16, -0.6, 0, Math.PI * 2);
+    c.fillStyle = color === 'black' ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.9)';
+    c.fill();
+    if (alpha !== undefined) c.globalAlpha = 1;
+  }
+
+  function boardGeometry() {
+    var rect = boardCanvas.getBoundingClientRect();
+    var W = rect.width;
+    var pad = W * 0.05;
+    var sp = (W - pad * 2) / (SIZE - 1);
+    return { W: W, pad: pad, sp: sp, cx: function (i) { return pad + i * sp; } };
+  }
+
+  function drawBoard() {
+    var rect = boardCanvas.getBoundingClientRect();
+    if (!rect.width) return;
+    var dpr = window.devicePixelRatio || 1;
+    var W = rect.width;
+    boardCanvas.width = Math.round(W * dpr);
+    boardCanvas.height = Math.round(W * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, W);
+
+    var geo = boardGeometry();
+    var pad = geo.pad, sp = geo.sp, cx = geo.cx, i;
+
+    // 底板
+    roundRect(ctx, 0, 0, W, W, 16);
+    ctx.fillStyle = '#f7e8cc';
+    ctx.fill();
+    roundRect(ctx, 0.5, 0.5, W - 1, W - 1, 16);
+    ctx.strokeStyle = '#e6cfa4';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 网格线
+    ctx.strokeStyle = 'rgba(150, 112, 60, .55)';
+    ctx.lineWidth = 1;
+    for (i = 0; i < SIZE; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx(0), cx(i));
+      ctx.lineTo(cx(SIZE - 1), cx(i));
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx(i), cx(0));
+      ctx.lineTo(cx(i), cx(SIZE - 1));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(150, 112, 60, .85)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx(0), cx(0), sp * (SIZE - 1), sp * (SIZE - 1));
+
+    // 星位
+    var stars = [[3, 3], [11, 3], [3, 11], [11, 11], [7, 7]];
+    ctx.fillStyle = 'rgba(150, 112, 60, .8)';
+    for (i = 0; i < stars.length; i++) {
+      ctx.beginPath();
+      ctx.arc(cx(stars[i][0]), cx(stars[i][1]), Math.max(2, sp * 0.11), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 棋子
+    for (i = 0; i < room.moves.length; i++) {
+      var mv = room.moves[i];
+      if (!mv || mv.length !== 2) continue;
+      var color = i % 2 === 0 ? 'black' : 'white';
+      drawStone(ctx, cx(mv[0]), cx(mv[1]), sp * 0.42, color);
+    }
+
+    // 最后一手标记
+    if (room.moves.length && !winner) {
+      var lmv = room.moves[room.moves.length - 1];
+      ctx.beginPath();
+      ctx.arc(cx(lmv[0]), cx(lmv[1]), sp * 0.14, 0, Math.PI * 2);
+      ctx.fillStyle = '#ec4899';
+      ctx.fill();
+    }
+
+    // 获胜连线
+    if (winCells && winCells.length >= 5) {
+      var a = winCells[0], b = winCells[winCells.length - 1];
+      ctx.save();
+      ctx.strokeStyle = 'rgba(236, 72, 153, .85)';
+      ctx.lineWidth = sp * 0.14;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(236, 72, 153, .6)';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(cx(a[0]), cx(a[1]));
+      ctx.lineTo(cx(b[0]), cx(b[1]));
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 悬停预览
+    if (hoverCell && canPlay() && cellAt(hoverCell.x, hoverCell.y) === 0) {
+      var my = myColor();
+      drawStone(ctx, cx(hoverCell.x), cx(hoverCell.y), sp * 0.42, my === 'black' ? 'black' : 'white', 0.45);
+    }
+  }
+
+  function eventToCell(ev) {
+    var rect = boardCanvas.getBoundingClientRect();
+    var geo = boardGeometry();
+    var x = Math.round((ev.clientX - rect.left - geo.pad) / geo.sp);
+    var y = Math.round((ev.clientY - rect.top - geo.pad) / geo.sp);
+    if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) return null;
+    return { x: x, y: y };
+  }
+
+  /* ---------- 事件绑定 ---------- */
+
+  createBtn.addEventListener('click', function () {
+    createRoom();
+    createBtn.blur();
+  });
+
+  joinBtn.addEventListener('click', function () {
+    joinRoom(joinInput.value);
+    joinBtn.blur();
+  });
+
+  joinInput.addEventListener('input', function () {
+    joinInput.value = joinInput.value.toUpperCase();
+  });
+  joinInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      joinRoom(joinInput.value);
+      joinInput.blur();
+    }
+  });
+
+  copyCodeBtn.addEventListener('click', function () {
+    copyText(room.code, '房间号已复制：' + room.code);
+    copyCodeBtn.blur();
+  });
+  copyLinkBtn.addEventListener('click', function () {
+    var url = location.origin + location.pathname + '#room=' + room.code;
+    copyText(url, '邀请链接已复制，发给对方打开即可');
+    copyLinkBtn.blur();
+  });
+
+  undoBtn.addEventListener('click', function () { undo(); undoBtn.blur(); });
+  restartBtn.addEventListener('click', function () { restart(); restartBtn.blur(); });
+  winRestartBtn.addEventListener('click', function () { restart(); winRestartBtn.blur(); });
+  leaveBtn.addEventListener('click', function () { leaveRoom(); leaveBtn.blur(); });
+
+  Array.prototype.forEach.call(emojiRow.querySelectorAll('button'), function (btn) {
+    btn.addEventListener('click', function () {
+      var e = btn.getAttribute('data-e');
+      showEmoji(e);
+      publish({ t: 'emoji', e: e }).catch(function () {});
+      btn.blur();
+    });
+  });
+
+  boardCanvas.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var c = eventToCell(e);
+    if (c) {
+      if (!hoverCell || hoverCell.x !== c.x || hoverCell.y !== c.y) {
+        hoverCell = c;
+        drawBoard();
+      }
+    } else if (hoverCell) {
+      hoverCell = null;
+      drawBoard();
+    }
+  });
+  boardCanvas.addEventListener('pointerleave', function () {
+    if (hoverCell) {
+      hoverCell = null;
+      drawBoard();
+    }
+  });
+  boardCanvas.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    var c = eventToCell(e);
+    if (c) placeAt(c.x, c.y);
+  });
+
+  window.addEventListener('resize', function () {
+    if (inRoom) drawBoard();
+  });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.key === '`') {
+      if (!e.repeat) {
+        bossMode = !bossMode;
+        bossEl.classList.toggle('hidden', !bossMode);
+      }
+    }
+  });
+
+  // 在线状态刷新 + 心跳
+  setInterval(function () {
+    if (inRoom) updateUI();
+  }, 1000);
+
+  setInterval(function () {
+    if (inRoom && wsConnected) {
+      publish({ t: 'ping' }).catch(function () {});
+    }
+  }, 8000);
+
+  /* ---------- 启动 ---------- */
+
+  (function init() {
+    var restored = false;
+    try {
+      var s = sessionStorage.getItem(STORE_SESSION);
+      if (s) {
+        var data = JSON.parse(s);
+        if (data && data.code && data.pid) {
+          restoreSession(data);
+          restored = true;
+        }
+      }
+    } catch (e) {}
+
+    if (!restored) {
+      var m = location.hash.match(/room=([A-Za-z0-9]+)/);
+      if (m) {
+        joinInput.value = m[1].toUpperCase();
+        joinRoom(m[1]);
+      }
+    }
+  })();
+})();
+</script>
+</body>
+</html>
