@@ -484,8 +484,12 @@
   var hoverCell = null;
   var bossMode = false;
 
-  var ws = null;
-  var wsConnected = false;
+  var stream = null;
+  var connected = false;
+  var connectionTimer = null;
+  var receiveStatus = '';
+  var sendError = '';
+  var retryAfter = 0;
   var seenIds = {};
   var seenCount = 0;
   var syncTimer = null;
@@ -537,47 +541,94 @@
 
   function publish(obj) {
     if (!room.topic) return Promise.resolve();
+    if (Date.now() < retryAfter) return Promise.reject(new Error(sendError));
     obj.from = me.pid;
+    // ntfy 的主题接口接收文本，直接发送 JSON 字符串，避免跨域预检。
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 10000);
     return fetch(NTFY + room.topic, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
       body: JSON.stringify(obj)
     }).then(function (r) {
-      if (!r.ok) throw new Error('http ' + r.status);
-    });
+      if (!r.ok) throw r;
+      if (inRoom && obj.from === me.pid && Date.now() >= retryAfter) {
+        sendError = '';
+        updateUI();
+      }
+    }).catch(function (err) {
+      if (inRoom && obj.from === me.pid) {
+        if (err.status === 429) {
+          retryAfter = Date.now() + 60000;
+          sendError = 'ntfy.sh 限流（429），稍后自动重试';
+        } else if (Date.now() >= retryAfter) {
+          sendError = err.status ? '发送失败（HTTP ' + err.status + '），正在重连…'
+                                 : '无法发送消息到 ntfy.sh，请检查网络';
+        }
+        updateUI();
+      }
+      throw err;
+    }).finally(function () { clearTimeout(timer); });
   }
 
   function sendJoin() {
-    publish({ t: 'join' }).catch(function () {});
+    publish({ t: 'join', black: room.black }).catch(function () {});
   }
 
   function sendSync() {
     publish({ t: 'sync', black: room.black, moves: room.moves }).catch(function () {});
   }
 
-  function connectWS() {
-    if (ws) {
-      try { ws.onclose = null; ws.close(); } catch (e) {}
+  function disconnect() {
+    clearTimeout(connectionTimer);
+    clearTimeout(syncTimer);
+    connected = false;
+    if (stream) {
+      var old = stream;
+      stream = null;
+      old.close();
     }
-    var sock = new WebSocket(WSS + room.topic + '/ws');
-    ws = sock;
+  }
+
+  function connect(useSSE) {
+    if (!inRoom) return;
+    disconnect();
+    receiveStatus = useSSE ? '正在尝试备用连接…' : '正在连接 ntfy.sh…';
+    updateUI();
+    var sock = null;
+    function failed() {
+      if (!inRoom || stream !== sock) return;
+      disconnect();
+      // 部分网络不支持 WebSocket，改用同一主题的 HTTP 事件流。
+      if (!useSSE && window.EventSource) {
+        connect(true);
+        return;
+      }
+      receiveStatus = '无法连接 ntfy.sh，正在重试…';
+      updateUI();
+      connectionTimer = setTimeout(function () { connect(); }, 5000);
+    }
+    try {
+      sock = useSSE ? new EventSource(NTFY + room.topic + '/sse')
+                    : new WebSocket(WSS + room.topic + '/ws');
+    } catch (e) {
+      failed();
+      return;
+    }
+    stream = sock;
+    connectionTimer = setTimeout(failed, 10000);
     sock.onopen = function () {
-      if (ws !== sock) return;
-      wsConnected = true;
+      if (stream !== sock || connected) return;
+      clearTimeout(connectionTimer);
+      connected = true;
+      receiveStatus = '';
+      updateUI();
       sendJoin();
     };
-    sock.onclose = function () {
-      if (ws !== sock) return;
-      wsConnected = false;
-      setTimeout(function () {
-        if (inRoom && ws === sock) connectWS();
-      }, 2000);
-    };
-    sock.onerror = function () {
-      try { sock.close(); } catch (e) {}
-    };
+    sock.onerror = failed;
+    if (!useSSE) sock.onclose = failed;
     sock.onmessage = function (ev) {
-      if (ws !== sock) return;
+      if (stream !== sock) return;
       var data;
       try { data = JSON.parse(ev.data); } catch (e) { return; }
       if (!data || data.event !== 'message' || !data.id) return;
@@ -632,7 +683,7 @@
     saveSession();
     setHash(room.code);
     enterRoomUI();
-    connectWS();
+    connect();
   }
 
   function joinRoom(rawCode) {
@@ -654,7 +705,7 @@
     saveSession();
     setHash(code);
     enterRoomUI();
-    connectWS();
+    connect();
   }
 
   function restoreSession(s) {
@@ -668,17 +719,16 @@
     recompute();
     setHash(room.code);
     enterRoomUI();
-    connectWS();
+    connect();
   }
 
   function leaveRoom() {
     inRoom = false;
     clearSession();
     setHash('');
-    if (ws) {
-      try { ws.onclose = null; ws.close(); } catch (e) {}
-      ws = null;
-    }
+    disconnect();
+    sendError = '';
+    retryAfter = 0;
     room = { code: '', topic: '', black: null, moves: [] };
     grid = [];
     winner = null;
@@ -708,8 +758,17 @@
     return oppLastSeen > 0 && (Date.now() - oppLastSeen < OFFLINE_MS);
   }
 
+  function waitingReason() {
+    if (!connected) return receiveStatus || '正在连接 ntfy.sh…';
+    if (sendError) return sendError;
+    if (!room.black) return '等待房主同步棋局，正在重试…';
+    if (!oppPresent()) return '已连接，等待对方加入…';
+    if (!oppOnline()) return '对方好像掉线了，等待重连…';
+    return '';
+  }
+
   function canPlay() {
-    return inRoom && !!myColor() && oppPresent() && !winner && turn() === myColor();
+    return inRoom && !winner && !waitingReason() && turn() === myColor();
   }
 
   function cellAt(x, y) {
@@ -760,14 +819,14 @@
   function onMsg(m) {
     if (m.from === me.pid) return;
     oppLastSeen = Date.now();
-    var my = myColor();
-
     if (m.t === 'join') {
-      // 对方（重新）进入房间：把我的状态同步过去（稍微延迟合并重复 join）
+      // 加入者可能比房主先连上，此时要重新向房主请求棋局。
       clearTimeout(syncTimer);
-      syncTimer = setTimeout(function () {
-        if (inRoom && room.black) sendSync();
-      }, 150);
+      if (room.black) {
+        syncTimer = setTimeout(sendSync, 150);
+      } else if (m.black === m.from) {
+        sendJoin();
+      }
       updateUI();
       return;
     }
@@ -842,8 +901,7 @@
   function placeAt(x, y) {
     if (!inRoom) return;
     if (!canPlay()) {
-      if (!oppPresent()) toast('等对方加入房间再下哦');
-      else if (!winner) toast('还没轮到你下');
+      if (!winner) toast(waitingReason() || '还没轮到你下');
       return;
     }
     if (cellAt(x, y) !== 0) return;
@@ -905,16 +963,11 @@
       roleChip.textContent = '连接中…';
     }
 
-    var txt, waiting = false;
-    if (!oppPresent()) {
-      if (me.pid === room.black) txt = '等待对方加入… 把房间号发给 TA 吧';
-      else txt = '正在连接房间…';
+    var txt = waitingReason(), waiting = false;
+    if (txt) {
       waiting = true;
     } else if (winner) {
       txt = winner === my ? '🎉 你赢了！' : '😿 对方赢了';
-    } else if (!oppOnline()) {
-      txt = '😴 对方好像掉线了，等待重连…';
-      waiting = true;
     } else if (canPlay()) {
       txt = '轮到你下 ' + (my === 'black' ? '●' : '○');
     } else {
@@ -1113,7 +1166,7 @@
     copyCodeBtn.blur();
   });
   copyLinkBtn.addEventListener('click', function () {
-    var url = location.origin + location.pathname + '#room=' + room.code;
+    var url = location.href.split(/[?#]/)[0] + '#room=' + room.code;
     copyText(url, '邀请链接已复制，发给对方打开即可');
     copyLinkBtn.blur();
   });
@@ -1176,32 +1229,43 @@
   }, 1000);
 
   setInterval(function () {
-    if (inRoom && wsConnected) {
+    if (!inRoom || !connected || Date.now() < retryAfter) return;
+    // 未拿到黑棋身份时持续请求同步，普通心跳无法补回丢失的 join。
+    if (!room.black || sendError || (me.pid !== room.black && !oppOnline())) {
+      sendJoin();
+    } else if (oppPresent()) {
       publish({ t: 'ping' }).catch(function () {});
     }
   }, 8000);
 
   /* ---------- 启动 ---------- */
 
+  function invitationCode() {
+    var match = location.hash.match(/^#room=([A-Za-z0-9]+)$/i);
+    return match ? match[1].toUpperCase() : '';
+  }
+
+  // 在已打开的五子棋标签页粘贴链接，浏览器可能只改变地址里的房间号。
+  window.addEventListener('hashchange', function () {
+    var code = invitationCode();
+    if (code.length < 4 || code.length > 8 || code === room.code) return;
+    if (inRoom) leaveRoom();
+    joinRoom(code);
+  });
+
   (function init() {
-    var restored = false;
+    var invitedCode = invitationCode();
+    var data = null;
     try {
-      var s = sessionStorage.getItem(STORE_SESSION);
-      if (s) {
-        var data = JSON.parse(s);
-        if (data && data.code && data.pid) {
-          restoreSession(data);
-          restored = true;
-        }
-      }
+      data = JSON.parse(sessionStorage.getItem(STORE_SESSION));
     } catch (e) {}
 
-    if (!restored) {
-      var m = location.hash.match(/room=([A-Za-z0-9]+)/);
-      if (m) {
-        joinInput.value = m[1].toUpperCase();
-        joinRoom(m[1]);
-      }
+    // 刷新同一房间时保留身份，打开新邀请时优先进入链接指定的房间。
+    if (data && data.code && data.pid && (!invitedCode || invitedCode === data.code)) {
+      restoreSession(data);
+    } else if (invitedCode) {
+      joinInput.value = invitedCode;
+      joinRoom(invitedCode);
     }
   })();
 })();
