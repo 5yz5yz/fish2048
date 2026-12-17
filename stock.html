@@ -1,0 +1,1067 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>摸鱼看盘</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(160deg, #fdf2f8 0%, #ede9fe 100%);
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    color: #4a3b5c;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .hidden { display: none !important; }
+
+  #app { width: min(94vw, 560px); padding: 16px 0; }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+  h1 { font-size: 24px; margin: 0; letter-spacing: 1px; color: #6d28d9; white-space: nowrap; }
+  .nav { display: flex; gap: 6px; }
+
+  button, a.btn {
+    font-family: inherit;
+    cursor: pointer;
+    border: none;
+    border-radius: 12px;
+    padding: 9px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    background: #fff;
+    color: #6d28d9;
+    box-shadow: 0 4px 12px rgba(139, 92, 246, .15);
+    transition: transform .1s ease;
+  }
+  a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+  button:hover, a.btn:hover { transform: translateY(-1px); }
+  button:active, a.btn:active { transform: translateY(1px) scale(.98); }
+  a.btn.sm { padding: 7px 12px; font-size: 13px; }
+
+  .search { display: flex; gap: 8px; margin-bottom: 10px; }
+  #codeInput {
+    flex: 1;
+    min-width: 0;
+    font-family: inherit;
+    font-size: 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1px solid #e3d7f5;
+    background: #fff;
+    color: #4a3b5c;
+    outline: none;
+  }
+  #codeInput:focus { border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167, 139, 250, .2); }
+  #typeSel {
+    font-family: inherit;
+    font-size: 13px;
+    padding: 0 8px;
+    border-radius: 12px;
+    border: 1px solid #e3d7f5;
+    background: #fff;
+    color: #6d28d9;
+    outline: none;
+  }
+  #queryBtn { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chips button { padding: 5px 11px; font-size: 12px; font-weight: 600; color: #8b7aa3; border-radius: 999px; box-shadow: 0 2px 8px rgba(139, 92, 246, .1); }
+  .chips button:hover { color: #6d28d9; }
+
+  .status {
+    background: #fff;
+    border-radius: 14px;
+    padding: 14px;
+    text-align: center;
+    color: #8b7aa3;
+    font-size: 14px;
+    box-shadow: 0 4px 12px rgba(139, 92, 246, .12);
+    margin-bottom: 12px;
+  }
+
+  .quote-card {
+    background: #fff;
+    border-radius: 16px;
+    padding: 14px 16px;
+    box-shadow: 0 6px 20px rgba(139, 92, 246, .14);
+    margin-bottom: 12px;
+  }
+  .q-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .q-name { font-size: 18px; font-weight: 800; color: #4a3b5c; }
+  .q-code { font-size: 12px; color: #9a86b0; margin-left: 8px; }
+  .q-time { font-size: 11px; color: #b3a4c6; white-space: nowrap; }
+  .q-main { display: flex; align-items: baseline; gap: 12px; margin: 8px 0 10px; }
+  .q-price { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .q-chg { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .up { color: #e11d48; }
+  .down { color: #059669; }
+  .flat { color: #8b7aa3; }
+  .q-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 10px; border-top: 1px solid #f3ecfb; padding-top: 10px; }
+  .q-grid .cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .q-grid .k { font-size: 11px; color: #9a86b0; }
+  .q-grid .v { font-size: 13px; font-weight: 700; color: #4a3b5c; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .chart-card {
+    background: #fff;
+    border-radius: 16px;
+    padding: 10px 12px 12px;
+    box-shadow: 0 6px 20px rgba(139, 92, 246, .14);
+    margin-bottom: 12px;
+  }
+  .ranges { display: flex; gap: 6px; margin-bottom: 8px; }
+  .ranges button {
+    padding: 5px 12px;
+    font-size: 12px;
+    border-radius: 999px;
+    background: #f6f1fd;
+    color: #8b7aa3;
+    box-shadow: none;
+  }
+  .ranges button.active { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; }
+  .chart-wrap { position: relative; height: 240px; }
+  #chart { width: 100%; height: 100%; display: block; touch-action: none; }
+  .tip {
+    position: absolute;
+    top: 4px;
+    width: 128px;
+    padding: 6px 9px;
+    border-radius: 10px;
+    background: rgba(74, 59, 92, .93);
+    color: #fff;
+    font-size: 11px;
+    line-height: 1.55;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+    z-index: 5;
+  }
+  .chart-info { text-align: center; font-size: 12px; color: #8b7aa3; margin-top: 6px; }
+
+  .hint {
+    margin: 0;
+    text-align: center;
+    font-size: 12px;
+    color: #9a86b0;
+    line-height: 1.7;
+  }
+  kbd {
+    background: #fff;
+    border: 1px solid #e3d7f5;
+    border-radius: 6px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-family: inherit;
+    color: #6d28d9;
+  }
+
+  /* 伪装成财务表格的“老板键”界面 */
+  #boss {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: #fff;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    padding: 0;
+    overflow: hidden;
+  }
+  .sheet {
+    width: 100%;
+    height: 100%;
+    background: #fff;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    font-family: "DengXian", "等线", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .sheet-title {
+    background: #217346;
+    color: #fff;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+  }
+  .sheet-title-right { font-size: 12px; opacity: .85; }
+  .sheet-formula {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #d4d4d4;
+    background: #fff;
+    color: #333;
+  }
+  .sheet-formula .addr {
+    border: 1px solid #d4d4d4;
+    border-radius: 2px;
+    padding: 2px 10px;
+    min-width: 56px;
+    text-align: center;
+    color: #333;
+  }
+  .sheet-formula .fx { color: #217346; font-style: italic; font-weight: 700; font-family: Georgia, serif; }
+  .sheet-formula .val {
+    flex: 1;
+    border: 1px solid #d4d4d4;
+    border-radius: 2px;
+    padding: 2px 10px;
+    font-family: Consolas, "Courier New", monospace;
+    color: #333;
+  }
+  .sheet-wrap { flex: 1; overflow: auto; background: #fff; }
+  .sheet-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 640px; }
+  .sheet-table th {
+    background: #f3f3f3;
+    color: #666;
+    font-weight: 600;
+    font-size: 12px;
+    border: 1px solid #d4d4d4;
+    padding: 3px 4px;
+    text-align: center;
+  }
+  .sheet-table td {
+    border: 1px solid #d4d4d4;
+    padding: 5px 8px;
+    color: #222;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sheet-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .sheet-table td.center { text-align: center; }
+  .sheet-table tr:first-child th { border-top: none; }
+  .sheet-table .total td { font-weight: 700; background: #f7fbf8; }
+  .sheet-table .sel { outline: 2px solid #217346; outline-offset: -2px; background: #eaf4ee; }
+  .sheet-status {
+    padding: 5px 14px;
+    font-size: 12px;
+    color: #666;
+    border-top: 1px solid #d4d4d4;
+    background: #fff;
+  }
+  .sheet-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 0 12px;
+    background: #f3f3f3;
+    border-top: 1px solid #d4d4d4;
+    font-size: 12px;
+  }
+  .sheet-tabs span { padding: 6px 16px; color: #555; }
+  .sheet-tabs .active { background: #217346; color: #fff; font-weight: 600; }
+  .esc-hint {
+    position: fixed;
+    right: 14px;
+    bottom: 10px;
+    font-size: 12px;
+    color: #9ca3af;
+    opacity: .55;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>📈 摸鱼看盘</h1>
+    <div class="nav">
+      <a class="btn sm" href="index.html">🐱 2048</a>
+      <a class="btn sm" href="tetris.html">🧱 方块</a>
+    </div>
+  </header>
+
+  <div class="search">
+    <input id="codeInput" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="股票 / ETF / 指数 / 基金代码">
+    <select id="typeSel" title="类型">
+      <option value="auto">自动</option>
+      <option value="stock">股票·ETF·指数</option>
+      <option value="fund">场外基金</option>
+    </select>
+    <button id="queryBtn" type="button">查询</button>
+  </div>
+
+  <div class="chips" id="chips">
+    <button type="button" data-sym="sh000001">上证指数</button>
+    <button type="button" data-sym="sz399001">深证成指</button>
+    <button type="button" data-sym="sz399006">创业板指</button>
+    <button type="button" data-sym="sh000300">沪深300</button>
+    <button type="button" data-sym="sh600519">贵州茅台</button>
+    <button type="button" data-sym="sh510300">沪深300ETF</button>
+    <button type="button" data-sym="sz300750">宁德时代</button>
+    <button type="button" data-sym="sh600036">招商银行</button>
+  </div>
+
+  <div id="status" class="status hidden"></div>
+
+  <div id="result" class="hidden">
+    <div class="quote-card">
+      <div class="q-head">
+        <div><span id="qName" class="q-name"></span><span id="qCode" class="q-code"></span></div>
+        <div id="qTime" class="q-time"></div>
+      </div>
+      <div class="q-main">
+        <span id="qPrice" class="q-price"></span>
+        <span id="qChg" class="q-chg"></span>
+      </div>
+      <div class="q-grid" id="qGrid"></div>
+    </div>
+    <div class="chart-card">
+      <div class="ranges" id="ranges"></div>
+      <div class="chart-wrap">
+        <canvas id="chart"></canvas>
+        <div id="tip" class="tip hidden"></div>
+      </div>
+      <div class="chart-info" id="chartInfo"></div>
+    </div>
+  </div>
+
+  <p class="hint">数据来自腾讯财经 / 东方财富，仅供参考，不构成投资建议 · 按 <kbd>Esc</kbd> 一键伪装成财务表格</p>
+</div>
+
+<div id="boss" class="hidden">
+  <div class="sheet">
+    <div class="sheet-title">
+      <span>2026年Q4费用报销明细表.xlsx</span>
+      <span class="sheet-title-right">只读 · 已自动保存</span>
+    </div>
+    <div class="sheet-formula">
+      <span class="addr">E13</span>
+      <span class="fx">fx</span>
+      <span class="val">=SUM(E2:E12)</span>
+    </div>
+    <div class="sheet-wrap">
+      <table class="sheet-table">
+        <colgroup>
+          <col style="width:34px">
+          <col style="width:48px">
+          <col style="width:92px">
+          <col style="width:76px">
+          <col style="width:92px">
+          <col style="width:112px">
+          <col>
+        </colgroup>
+        <tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr>
+        <tr><th>1</th><td class="center">序号</td><td class="center">日期</td><td class="center">部门</td><td class="center">费用类型</td><td class="center">金额（元）</td><td class="center">备注</td></tr>
+        <tr><th>2</th><td class="center">1</td><td class="center">2026-10-08</td><td>市场部</td><td>差旅费</td><td class="num">3,260.00</td><td>北京出差</td></tr>
+        <tr><th>3</th><td class="center">2</td><td class="center">2026-10-12</td><td>研发部</td><td>办公用品</td><td class="num">1,458.50</td><td>键鼠耗材</td></tr>
+        <tr><th>4</th><td class="center">3</td><td class="center">2026-10-15</td><td>财务部</td><td>培训费</td><td class="num">4,800.00</td><td>报表实务培训</td></tr>
+        <tr><th>5</th><td class="center">4</td><td class="center">2026-10-21</td><td>行政部</td><td>物业水电</td><td class="num">6,320.00</td><td>10月摊销</td></tr>
+        <tr><th>6</th><td class="center">5</td><td class="center">2026-10-28</td><td>市场部</td><td>业务招待</td><td class="num">2,180.00</td><td>客户接待</td></tr>
+        <tr><th>7</th><td class="center">6</td><td class="center">2026-11-05</td><td>人事部</td><td>招聘费用</td><td class="num">1,500.00</td><td>招聘平台年费</td></tr>
+        <tr><th>8</th><td class="center">7</td><td class="center">2026-11-11</td><td>研发部</td><td>差旅费</td><td class="num">4,120.00</td><td>深圳出差</td></tr>
+        <tr><th>9</th><td class="center">8</td><td class="center">2026-11-18</td><td>财务部</td><td>审计费</td><td class="num">8,000.00</td><td>年审预付款</td></tr>
+        <tr><th>10</th><td class="center">9</td><td class="center">2026-11-25</td><td>行政部</td><td>办公用品</td><td class="num">980.00</td><td>打印耗材</td></tr>
+        <tr><th>11</th><td class="center">10</td><td class="center">2026-12-02</td><td>市场部</td><td>推广费</td><td class="num">9,500.00</td><td>线上投放</td></tr>
+        <tr><th>12</th><td class="center">11</td><td class="center">2026-12-09</td><td>研发部</td><td>云服务</td><td class="num">3,460.00</td><td>服务器续费</td></tr>
+        <tr class="total"><th>13</th><td></td><td></td><td></td><td class="center">合计</td><td class="num sel">45,578.50</td><td></td></tr>
+      </table>
+    </div>
+    <div class="sheet-status">就绪　平均值: 4,143.50　计数: 11　求和: 45,578.50</div>
+    <div class="sheet-tabs">
+      <span class="active">费用明细</span>
+      <span>预算对比</span>
+      <span>汇总</span>
+    </div>
+  </div>
+  <div class="esc-hint">Esc</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var STORE_LAST = 'fish_stock_last';
+  var TX_KLINE = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=';
+
+  var STOCK_RANGES = [
+    { key: 'day',   label: '日K', count: 160 },
+    { key: 'week',  label: '周K', count: 120 },
+    { key: 'month', label: '月K', count: 100 }
+  ];
+  var FUND_RANGES = [
+    { key: '1m',  label: '1月',  days: 31 },
+    { key: '3m',  label: '3月',  days: 92 },
+    { key: '1y',  label: '1年',  days: 366 },
+    { key: '3y',  label: '3年',  days: 1096 },
+    { key: 'all', label: '全部', days: 0 }
+  ];
+
+  var codeInput = document.getElementById('codeInput');
+  var typeSel = document.getElementById('typeSel');
+  var queryBtn = document.getElementById('queryBtn');
+  var statusEl = document.getElementById('status');
+  var resultEl = document.getElementById('result');
+  var qName = document.getElementById('qName');
+  var qCode = document.getElementById('qCode');
+  var qTime = document.getElementById('qTime');
+  var qPrice = document.getElementById('qPrice');
+  var qChg = document.getElementById('qChg');
+  var qGrid = document.getElementById('qGrid');
+  var rangesEl = document.getElementById('ranges');
+  var chartInfo = document.getElementById('chartInfo');
+  var chartCanvas = document.getElementById('chart');
+  var cctx = chartCanvas.getContext('2d');
+  var tip = document.getElementById('tip');
+  var bossEl = document.getElementById('boss');
+
+  var view = null;        // 当前展示的数据
+  var series = [];        // 当前图表序列 [{d, v, o, h, l}]
+  var hoverIdx = null;
+  var reqSeq = 0;
+  var bossMode = false;
+  var fundScript = null;
+
+  /* ---------- 工具 ---------- */
+
+  function num(s) {
+    if (s === undefined || s === null || s === '') return null;
+    var v = parseFloat(s);
+    return isNaN(v) ? null : v;
+  }
+
+  function fmt2(v) {
+    return (v === null || v === undefined) ? '--' : v.toFixed(2);
+  }
+
+  function fmtVol(v) {
+    if (v === null) return '--';
+    if (v >= 1e8) return (v / 1e8).toFixed(2) + '亿手';
+    if (v >= 1e4) return (v / 1e4).toFixed(2) + '万手';
+    return v.toFixed(0) + '手';
+  }
+
+  function fmtAmt(v) {
+    if (v === null) return '--';
+    if (v >= 1e4) return (v / 1e4).toFixed(2) + '亿';
+    return v.toFixed(0) + '万';
+  }
+
+  function fmtMv(v) {
+    if (v === null) return '--';
+    if (v >= 1e4) return (v / 1e4).toFixed(2) + '万亿';
+    return v.toFixed(0) + '亿';
+  }
+
+  function dateStr(ms) {
+    var d = new Date(ms);
+    var m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
+  }
+
+  function fmtTime(s) {
+    if (!s || s.length < 12) return '';
+    return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8) + ' ' + s.slice(8, 10) + ':' + s.slice(10, 12);
+  }
+
+  function signed(v, digits, suffix) {
+    if (v === null) return '--';
+    return (v > 0 ? '+' : '') + v.toFixed(digits) + (suffix || '');
+  }
+
+  function showStatus(msg) {
+    statusEl.textContent = msg;
+    statusEl.classList.remove('hidden');
+    resultEl.classList.add('hidden');
+  }
+
+  function hideStatus() {
+    statusEl.classList.add('hidden');
+  }
+
+  /* ---------- 代码解析 ---------- */
+
+  function normalizeInput(raw) {
+    raw = String(raw || '').trim().toLowerCase().replace(/\s+/g, '');
+    var m = raw.match(/^(sh|sz|bj)?(\d{6})$/);
+    if (!m) return null;
+    return { prefix: m[1] || '', code: m[2] };
+  }
+
+  function symbolCandidates(prefix, code) {
+    if (prefix) return [prefix + code];
+    var first;
+    if (/^[569]/.test(code)) first = 'sh';
+    else if (/^[48]/.test(code)) first = 'bj';
+    else first = 'sz';
+    var other = first === 'sh' ? 'sz' : 'sh';
+    return [first + code, other + code];
+  }
+
+  /* ---------- 行情数据（腾讯财经） ---------- */
+
+  function fetchKline(symbol, period, count) {
+    var url = TX_KLINE + symbol + ',' + period + ',,' + count + ',qfq';
+    return fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      var s = d && d.data && d.data[symbol];
+      if (!s) return null;
+      var rows = s['qfq' + period] || s[period];
+      var qt = (s.qt && s.qt[symbol]) || [];
+      if (!rows || !rows.length) rows = [];
+      return { rows: rows, qt: qt };
+    });
+  }
+
+  function parseQuote(qt) {
+    return {
+      name: qt[1] || '',
+      priceRaw: qt[3] || '--',
+      prevRaw: qt[4] || '--',
+      openRaw: qt[5] || '--',
+      highRaw: qt[33] || '--',
+      lowRaw: qt[34] || '--',
+      time: fmtTime(qt[30]),
+      chgRaw: qt[31] || '',
+      pctRaw: qt[32] || '',
+      chg: num(qt[31]),
+      pct: num(qt[32]),
+      volume: num(qt[36]),
+      amount: num(qt[37]),
+      turnover: num(qt[38]),
+      amplitude: num(qt[43]),
+      totalMv: num(qt[45])
+    };
+  }
+
+  function queryStock(norm) {
+    var cands = symbolCandidates(norm.prefix, norm.code);
+    function tryNext(i) {
+      if (i >= cands.length) return Promise.resolve(null);
+      return fetchKline(cands[i], 'day', 1).then(function (res) {
+        if (res && res.qt && res.qt.length > 5) {
+          return { kind: 'stock', symbol: cands[i], code: norm.code, qt: res.qt };
+        }
+        return tryNext(i + 1);
+      }).catch(function () { return tryNext(i + 1); });
+    }
+    return tryNext(0);
+  }
+
+  /* ---------- 场外基金（东方财富） ---------- */
+
+  function queryFund(code) {
+    return new Promise(function (resolve) {
+      if (fundScript && fundScript.parentNode) fundScript.parentNode.removeChild(fundScript);
+      try {
+        delete window.fS_name;
+        delete window.fS_code;
+        delete window.Data_netWorthTrend;
+      } catch (e) {}
+      var s = document.createElement('script');
+      s.src = 'https://fund.eastmoney.com/pingzhongdata/' + code + '.js?v=' + Date.now();
+      var done = false;
+      function finish(result) {
+        if (done) return;
+        done = true;
+        resolve(result);
+      }
+      s.onload = function () {
+        if (window.fS_code === code && window.fS_name && Array.isArray(window.Data_netWorthTrend) && window.Data_netWorthTrend.length) {
+          finish({
+            kind: 'fund',
+            code: code,
+            name: String(window.fS_name),
+            trend: window.Data_netWorthTrend.map(function (p) {
+              return { x: p.x, y: p.y, r: p.equityReturn };
+            })
+          });
+        } else {
+          finish(null);
+        }
+      };
+      s.onerror = function () { finish(null); };
+      fundScript = s;
+      document.head.appendChild(s);
+      setTimeout(function () { finish(null); }, 8000);
+    });
+  }
+
+  /* ---------- 渲染：行情卡片 ---------- */
+
+  function setColorClass(el, v) {
+    el.classList.remove('up', 'down', 'flat');
+    el.classList.add(v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'));
+  }
+
+  function renderGrid(cells) {
+    qGrid.innerHTML = '';
+    cells.forEach(function (c) {
+      var div = document.createElement('div');
+      div.className = 'cell';
+      var k = document.createElement('span');
+      k.className = 'k';
+      k.textContent = c[0];
+      var v = document.createElement('span');
+      v.className = 'v';
+      v.textContent = c[1];
+      div.appendChild(k);
+      div.appendChild(v);
+      qGrid.appendChild(div);
+    });
+  }
+
+  function renderRanges(items, activeKey, onPick) {
+    rangesEl.innerHTML = '';
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = it.label;
+      if (it.key === activeKey) b.classList.add('active');
+      b.addEventListener('click', function () {
+        onPick(it);
+        b.blur();
+      });
+      rangesEl.appendChild(b);
+    });
+  }
+
+  /* ---------- 渲染：股票/ETF/指数 ---------- */
+
+  function renderStock(v) {
+    var q = parseQuote(v.qt);
+    view = { kind: 'stock', symbol: v.symbol, code: v.code, name: q.name, period: 'day' };
+
+    qName.textContent = q.name;
+    qCode.textContent = v.symbol.slice(0, 2).toUpperCase() + ' ' + v.code;
+    qTime.textContent = q.time;
+    qPrice.textContent = q.priceRaw;
+    setColorClass(qPrice, q.chg);
+    qChg.textContent = (q.chg > 0 ? '+' : '') + q.chgRaw + '  ' + (q.pct > 0 ? '+' : '') + q.pctRaw + '%';
+    setColorClass(qChg, q.chg);
+    renderGrid([
+      ['今开', q.openRaw],
+      ['昨收', q.prevRaw],
+      ['最高', q.highRaw],
+      ['最低', q.lowRaw],
+      ['成交量', fmtVol(q.volume)],
+      ['成交额', fmtAmt(q.amount)],
+      ['振幅', q.amplitude === null ? '--' : fmt2(q.amplitude) + '%'],
+      ['换手率', q.turnover === null ? '--' : fmt2(q.turnover) + '%'],
+      ['总市值', fmtMv(q.totalMv)]
+    ]);
+
+    hideStatus();
+    resultEl.classList.remove('hidden');
+    buildRanges();
+    loadStockChart('day');
+  }
+
+  function buildRanges() {
+    if (!view) return;
+    if (view.kind === 'stock') {
+      renderRanges(STOCK_RANGES, view.period, function (it) {
+        if (it.key === view.period) return;
+        view.period = it.key;
+        buildRanges();
+        loadStockChart(it.key);
+      });
+    } else {
+      renderRanges(FUND_RANGES, view.rangeKey, function (it) {
+        if (it.key === view.rangeKey) return;
+        view.rangeKey = it.key;
+        buildRanges();
+        buildFundChart();
+      });
+    }
+  }
+
+  function loadStockChart(period) {
+    var seq = ++reqSeq;
+    var def = STOCK_RANGES.filter(function (r) { return r.key === period; })[0] || STOCK_RANGES[0];
+    chartInfo.textContent = '加载中…';
+    fetchKline(view.symbol, def.key, def.count).then(function (res) {
+      if (seq !== reqSeq) return;
+      if (!res || !res.rows.length) {
+        series = [];
+        hoverIdx = null;
+        drawChart();
+        chartInfo.textContent = '暂无 K 线数据';
+        return;
+      }
+      var rows = res.rows;
+      series = rows.map(function (r) {
+        return { d: r[0], o: num(r[1]), v: num(r[2]), h: num(r[3]), l: num(r[4]) };
+      }).filter(function (p) { return p.v !== null; });
+      hoverIdx = null;
+      drawChart();
+      updateChartInfo();
+    }).catch(function () {
+      if (seq !== reqSeq) return;
+      chartInfo.textContent = 'K 线加载失败，请稍后再试';
+    });
+  }
+
+  /* ---------- 渲染：场外基金 ---------- */
+
+  function pctSince(trend, days) {
+    var last = trend[trend.length - 1];
+    if (!last) return null;
+    if (days === 0) {
+      var first = trend[0];
+      return first && first.y ? (last.y / first.y - 1) * 100 : null;
+    }
+    var threshold = last.x - days * 86400000;
+    var ref = null;
+    for (var i = trend.length - 1; i >= 0; i--) {
+      if (trend[i].x <= threshold) { ref = trend[i]; break; }
+    }
+    if (!ref || !ref.y) return null;
+    return (last.y / ref.y - 1) * 100;
+  }
+
+  function renderFund(f) {
+    var trend = f.trend.slice().sort(function (a, b) { return a.x - b.x; });
+    view = { kind: 'fund', code: f.code, name: f.name, trend: trend, rangeKey: '1y' };
+
+    var last = trend[trend.length - 1];
+    var prev = trend.length > 1 ? trend[trend.length - 2] : last;
+    var chg = last.y - prev.y;
+    var pct = num(last.r);
+
+    qName.textContent = f.name;
+    qCode.textContent = '场外基金 ' + f.code + ' · 单位净值';
+    qTime.textContent = '净值日期 ' + dateStr(last.x);
+    qPrice.textContent = last.y.toFixed(4);
+    setColorClass(qPrice, chg);
+    qChg.textContent = (chg > 0 ? '+' : '') + chg.toFixed(4) + '  ' + (pct === null ? '--' : signed(pct, 2, '%'));
+    setColorClass(qChg, chg);
+    renderGrid([
+      ['净值日期', dateStr(last.x)],
+      ['近1月', signed(pctSince(trend, 31), 2, '%')],
+      ['近3月', signed(pctSince(trend, 92), 2, '%')],
+      ['近1年', signed(pctSince(trend, 366), 2, '%')],
+      ['近3年', signed(pctSince(trend, 1096), 2, '%')],
+      ['成立以来', signed(pctSince(trend, 0), 2, '%')]
+    ]);
+
+    hideStatus();
+    resultEl.classList.remove('hidden');
+    buildRanges();
+    buildFundChart();
+  }
+
+  function buildFundChart() {
+    var trend = view.trend;
+    var def = FUND_RANGES.filter(function (r) { return r.key === view.rangeKey; })[0] || FUND_RANGES[2];
+    var pts = trend;
+    if (def.days > 0) {
+      var lastX = trend[trend.length - 1].x;
+      var threshold = lastX - def.days * 86400000;
+      pts = trend.filter(function (p) { return p.x >= threshold; });
+      if (pts.length < 2) pts = trend.slice(-2);
+    }
+    series = pts.map(function (p) { return { d: dateStr(p.x), v: p.y }; });
+    hoverIdx = null;
+    drawChart();
+    updateChartInfo();
+  }
+
+  /* ---------- 图表绘制 ---------- */
+
+  function updateChartInfo() {
+    if (!series.length) { chartInfo.textContent = ''; return; }
+    var first = series[0].v, last = series[series.length - 1].v;
+    var pct = first ? (last / first - 1) * 100 : 0;
+    var cls = pct > 0 ? 'up' : (pct < 0 ? 'down' : 'flat');
+    var txt = view && view.kind === 'fund' ? '区间涨跌 ' : '区间涨跌 ';
+    chartInfo.innerHTML = txt + '<span class="' + cls + '">' + signed(pct, 2, '%') + '</span>' +
+      ' · 共 ' + series.length + (view && view.kind === 'fund' ? ' 个净值点' : ' 根K线');
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function fmtAxis(v) {
+    if (Math.abs(v) >= 1000) return v.toFixed(0);
+    if (Math.abs(v) >= 100) return v.toFixed(1);
+    return v.toFixed(3);
+  }
+
+  function fmtVal(v) {
+    if (Math.abs(v) >= 1000) return v.toFixed(0);
+    return v.toFixed(2);
+  }
+
+  function drawChart() {
+    var dpr = window.devicePixelRatio || 1;
+    var rect = chartCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    chartCanvas.width = Math.round(rect.width * dpr);
+    chartCanvas.height = Math.round(rect.height * dpr);
+    var ctx = cctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var W = rect.width, H = rect.height;
+    ctx.clearRect(0, 0, W, H);
+
+    if (!series.length) {
+      ctx.fillStyle = '#b3a4c6';
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('暂无数据', W / 2, H / 2);
+      return;
+    }
+
+    var padL = 6, padR = 56, padT = 12, padB = 20;
+    var cw = W - padL - padR, ch = H - padT - padB;
+    var n = series.length;
+    var vals = series.map(function (s) { return s.v; });
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    if (min === max) { min -= Math.abs(min) * 0.05 + 0.01; max += Math.abs(max) * 0.05 + 0.01; }
+    var span = max - min;
+    min -= span * 0.08;
+    max += span * 0.08;
+
+    function X(i) { return padL + (n === 1 ? cw / 2 : cw * i / (n - 1)); }
+    function Y(v) { return padT + ch * (1 - (v - min) / (max - min)); }
+
+    var up = vals[n - 1] >= vals[0];
+    var col = up ? '#e11d48' : '#059669';
+
+    // 网格 + Y 轴刻度
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    for (var g = 0; g <= 3; g++) {
+      var yv = min + (max - min) * g / 3;
+      var gy = Y(yv);
+      ctx.strokeStyle = 'rgba(139, 92, 246, .12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, gy);
+      ctx.lineTo(W - padR + 4, gy);
+      ctx.stroke();
+      ctx.fillStyle = '#9a86b0';
+      ctx.fillText(fmtAxis(yv), W - padR + 8, gy);
+    }
+
+    // 面积渐变
+    var grad = ctx.createLinearGradient(0, padT, 0, padT + ch);
+    grad.addColorStop(0, up ? 'rgba(225, 29, 72, .20)' : 'rgba(5, 150, 105, .20)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.beginPath();
+    for (var i = 0; i < n; i++) {
+      if (i === 0) ctx.moveTo(X(i), Y(vals[i]));
+      else ctx.lineTo(X(i), Y(vals[i]));
+    }
+    ctx.lineTo(X(n - 1), padT + ch);
+    ctx.lineTo(X(0), padT + ch);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // 折线
+    ctx.beginPath();
+    for (i = 0; i < n; i++) {
+      if (i === 0) ctx.moveTo(X(i), Y(vals[i]));
+      else ctx.lineTo(X(i), Y(vals[i]));
+    }
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // 最新价虚线 + 标签
+    var ly = Y(vals[n - 1]);
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, ly);
+    ctx.lineTo(W - padR + 4, ly);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = col;
+    roundRect(ctx, W - padR + 6, ly - 9, 48, 18, 5);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fmtVal(vals[n - 1]), W - padR + 30, ly);
+
+    // X 轴日期
+    ctx.fillStyle = '#9a86b0';
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textBaseline = 'alphabetic';
+    var idxs = n > 2 ? [0, Math.floor((n - 1) / 2), n - 1] : (n === 2 ? [0, 1] : [0]);
+    for (i = 0; i < idxs.length; i++) {
+      var idx = idxs[i];
+      var lbl = series[idx].d.slice(2);
+      var lx = X(idx);
+      if (i === 0) ctx.textAlign = 'left';
+      else if (i === idxs.length - 1) { ctx.textAlign = 'right'; lx = Math.min(lx, W - padR); }
+      else ctx.textAlign = 'center';
+      ctx.fillText(lbl, lx, H - 5);
+    }
+
+    // 悬停十字线
+    if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n) {
+      var hx = X(hoverIdx), hy = Y(vals[hoverIdx]);
+      ctx.strokeStyle = 'rgba(109, 40, 217, .35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, padT);
+      ctx.lineTo(hx, padT + ch);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  function handleHover(clientX) {
+    if (!series.length) return;
+    var rect = chartCanvas.getBoundingClientRect();
+    var W = rect.width;
+    var padL = 6, padR = 56;
+    var cw = W - padL - padR;
+    var n = series.length;
+    var i = Math.round((clientX - rect.left - padL) / cw * (n - 1));
+    i = Math.max(0, Math.min(n - 1, i));
+    hoverIdx = i;
+    drawChart();
+
+    var s = series[i];
+    if (view && view.kind === 'stock' && s.o !== undefined && s.o !== null) {
+      tip.innerHTML = '<b>' + s.d + '</b><br>' +
+        '开 ' + fmt2(s.o) + '　收 ' + fmt2(s.v) + '<br>' +
+        '高 ' + fmt2(s.h) + '　低 ' + fmt2(s.l);
+    } else {
+      tip.innerHTML = '<b>' + s.d + '</b><br>净值 ' + s.v.toFixed(4);
+    }
+    var px = (i === 0 ? padL : (n === 1 ? padL + cw / 2 : padL + cw * i / (n - 1)));
+    var left = Math.min(Math.max(px - 64, 2), W - 132);
+    tip.style.left = left + 'px';
+    tip.classList.remove('hidden');
+  }
+
+  function clearHover() {
+    if (hoverIdx === null) return;
+    hoverIdx = null;
+    tip.classList.add('hidden');
+    drawChart();
+  }
+
+  /* ---------- 查询入口 ---------- */
+
+  function query(raw) {
+    var norm = normalizeInput(raw);
+    if (!norm) {
+      showStatus('请输入 6 位数字代码，比如 600519、510300、110011');
+      return;
+    }
+    var type = typeSel.value;
+    showStatus('正在查询 ' + norm.code + ' …');
+    var p;
+    if (type === 'fund') {
+      p = queryFund(norm.code);
+    } else if (type === 'stock') {
+      p = queryStock(norm);
+    } else {
+      p = queryStock(norm).then(function (v) {
+        return v || queryFund(norm.code);
+      });
+    }
+    p.then(function (v) {
+      if (!v) {
+        showStatus('没找到「' + norm.code + '」，检查一下代码' + (type === 'stock' ? '，或者把类型改成"场外基金"试试' : '') + '。');
+        return;
+      }
+      try { localStorage.setItem(STORE_LAST, raw); } catch (e) {}
+      if (v.kind === 'stock') renderStock(v);
+      else renderFund(v);
+    }).catch(function () {
+      showStatus('查询失败，可能是网络问题，稍后再试');
+    });
+  }
+
+  /* ---------- 事件 ---------- */
+
+  queryBtn.addEventListener('click', function () {
+    query(codeInput.value);
+    queryBtn.blur();
+  });
+  codeInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      query(codeInput.value);
+      codeInput.blur();
+    }
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('#chips button'), function (btn) {
+    btn.addEventListener('click', function () {
+      var sym = btn.getAttribute('data-sym');
+      codeInput.value = sym;
+      query(sym);
+      btn.blur();
+    });
+  });
+
+  chartCanvas.addEventListener('pointerdown', function (e) {
+    if (e.pointerType !== 'mouse') handleHover(e.clientX);
+  });
+  chartCanvas.addEventListener('pointermove', function (e) {
+    if (e.pointerType === 'mouse') handleHover(e.clientX);
+  });
+  chartCanvas.addEventListener('pointerleave', clearHover);
+  chartCanvas.addEventListener('pointerup', function (e) {
+    if (e.pointerType !== 'mouse') clearHover();
+  });
+  chartCanvas.addEventListener('pointercancel', clearHover);
+
+  window.addEventListener('resize', function () { drawChart(); });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.key === '`') {
+      if (!e.repeat) {
+        bossMode = !bossMode;
+        bossEl.classList.toggle('hidden', !bossMode);
+      }
+    }
+  });
+
+  /* ---------- 启动 ---------- */
+
+  var last = null;
+  try { last = localStorage.getItem(STORE_LAST); } catch (e) {}
+  if (last && normalizeInput(last)) {
+    codeInput.value = last;
+    query(last);
+  } else {
+    codeInput.value = 'sh000001';
+    query('sh000001');
+  }
+})();
+</script>
+</body>
+</html>

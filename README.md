@@ -6,6 +6,7 @@
 
 - 🐱 摸鱼 2048：https://5yz5yz.github.io/fish2048/
 - 🧱 摸鱼俄罗斯方块：https://5yz5yz.github.io/fish2048/tetris.html
+- 📈 摸鱼看盘（股票/ETF/指数/场外基金走势）：https://5yz5yz.github.io/fish2048/stock.html
 
 两个页面之间有按钮可以互相跳转。
 
