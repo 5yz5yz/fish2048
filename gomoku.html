@@ -126,6 +126,11 @@
   .undo-buttons { display: flex; gap: 6px; flex-shrink: 0; }
   .undo-buttons button { padding: 6px 12px; font-size: 12px; border-radius: 9px; box-shadow: none; }
   #undoAcceptBtn { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; }
+  .undo-confirm { z-index: 7; background: rgba(255, 255, 255, .93); }
+  .undo-confirm-title { margin: 0; font-size: 20px; font-weight: 800; color: #5b21b6; }
+  .undo-confirm-text { margin: 0; font-size: 14px; color: #6d5a8a; line-height: 1.6; }
+  .undo-overlay-actions { display: flex; gap: 10px; }
+  .undo-overlay-actions button { padding: 9px 24px; font-size: 14px; box-shadow: none; }
 
   .board-wrap {
     position: relative;
@@ -159,6 +164,28 @@
     0%   { transform: translateY(0) scale(.4); opacity: 0; }
     15%  { transform: translateY(-10px) scale(1.15); opacity: 1; }
     100% { transform: translateY(-190px) scale(1); opacity: 0; }
+  }
+  .emoji-float.msg-float {
+    bottom: 8%;
+    max-width: 72%;
+    padding: 7px 12px;
+    border-radius: 16px;
+    background: rgba(74, 59, 92, .88);
+    box-shadow: 0 4px 14px rgba(74, 59, 92, .25);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.45;
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    animation: floatMsg 3.3s ease-out forwards;
+  }
+  @keyframes floatMsg {
+    0%   { transform: translateY(12px) scale(.85); opacity: 0; }
+    12%  { transform: translateY(0) scale(1); opacity: 1; }
+    82%  { transform: translateY(-190px) scale(1); opacity: 1; }
+    100% { transform: translateY(-230px) scale(1); opacity: 0; }
   }
   .board-overlay {
     position: absolute;
@@ -217,6 +244,7 @@
     background: linear-gradient(135deg, #a78bfa, #ec4899);
     color: #fff;
   }
+  .chat-msg.emoji { padding: 3px 10px; font-size: 22px; line-height: 1.3; }
   .chat-form { display: flex; gap: 8px; margin-top: 10px; }
   #chatInput {
     flex: 1;
@@ -423,8 +451,6 @@
       <div id="undoPanel" class="undo-panel hidden">
         <p id="undoText" class="undo-text"></p>
         <div class="undo-buttons">
-          <button id="undoAcceptBtn" type="button">同意</button>
-          <button id="undoRejectBtn" type="button">拒绝</button>
           <button id="undoCancelBtn" type="button">取消请求</button>
         </div>
       </div>
@@ -433,6 +459,14 @@
     <div class="board-wrap">
       <canvas id="board"></canvas>
       <div class="emoji-layer" id="emojiLayer"></div>
+      <div id="undoOverlay" class="board-overlay undo-confirm hidden">
+        <p class="undo-confirm-title">对方申请悔棋</p>
+        <p id="undoOverlayText" class="undo-confirm-text"></p>
+        <div class="undo-overlay-actions">
+          <button id="undoAcceptBtn" type="button">同意</button>
+          <button id="undoRejectBtn" type="button">拒绝</button>
+        </div>
+      </div>
       <div id="winOverlay" class="board-overlay hidden">
         <p id="winText"></p>
         <button id="winRestartBtn" type="button">🔄 再来一局</button>
@@ -550,6 +584,8 @@
   var turnChip = document.getElementById('turnChip');
   var undoPanel = document.getElementById('undoPanel');
   var undoText = document.getElementById('undoText');
+  var undoOverlay = document.getElementById('undoOverlay');
+  var undoOverlayText = document.getElementById('undoOverlayText');
   var undoAcceptBtn = document.getElementById('undoAcceptBtn');
   var undoRejectBtn = document.getElementById('undoRejectBtn');
   var undoCancelBtn = document.getElementById('undoCancelBtn');
@@ -1202,7 +1238,11 @@
     }
 
     if (m.t === 'emoji') {
-      if (typeof m.e === 'string' && m.e.length <= 8) showEmoji(m.e);
+      if (typeof m.e === 'string' && m.e.length <= 8) {
+        showEmoji(m.e);
+        appendChat(m.e, false, true);
+        updateUI();
+      }
       return;
     }
 
@@ -1210,7 +1250,8 @@
       if (typeof m.text !== 'string') return;
       var chatText = m.text.replace(/[\r\n]+/g, ' ').trim().slice(0, CHAT_MAX);
       if (!chatText) return;
-      appendChat(chatText, false);
+      showBoardText(chatText);
+      appendChat(chatText, false, false);
       updateUI();
       return;
     }
@@ -1382,11 +1423,20 @@
     setTimeout(function () { span.remove(); }, 2300);
   }
 
-  function appendChat(text, mine) {
+  function showBoardText(text) {
+    var span = document.createElement('span');
+    span.className = 'emoji-float msg-float';
+    span.textContent = text;
+    span.style.left = (10 + Math.random() * 18) + '%';
+    emojiLayer.appendChild(span);
+    setTimeout(function () { span.remove(); }, 3400);
+  }
+
+  function appendChat(text, mine, isEmoji) {
     var empty = document.getElementById('chatEmpty');
     if (empty) empty.remove();
     var item = document.createElement('div');
-    item.className = mine ? 'chat-msg me' : 'chat-msg';
+    item.className = 'chat-msg' + (mine ? ' me' : '') + (isEmoji ? ' emoji' : '');
     item.textContent = text;
     chatMessagesEl.appendChild(item);
     while (chatMessagesEl.children.length > CHAT_KEEP) {
@@ -1413,7 +1463,8 @@
       toast('公共频道还没连上，稍后再发');
       return;
     }
-    appendChat(text, true);
+    appendChat(text, true, false);
+    showBoardText(text);
     chatInput.value = '';
     publish({ t: 'chat', text: text }).catch(function () {
       toast('聊天消息发送失败，请检查网络');
@@ -1462,23 +1513,26 @@
   function renderUndoPanel() {
     if (!undoState) {
       undoPanel.classList.add('hidden');
+      undoOverlay.classList.add('hidden');
       return;
     }
     var asking = undoState.role === 'asker';
     var deciding = !asking && undoState.status === 'waiting';
     var waitingReply = asking && undoState.status === 'waiting';
+    undoOverlay.classList.toggle('hidden', !deciding);
+    if (deciding) {
+      undoOverlayText.textContent = '撤回最近 ' + undoState.count + ' 手，是否同意？';
+      undoPanel.classList.add('hidden');
+      return;
+    }
     undoPanel.classList.remove('hidden');
-    undoAcceptBtn.classList.toggle('hidden', !deciding);
-    undoRejectBtn.classList.toggle('hidden', !deciding);
     undoCancelBtn.classList.toggle('hidden', !waitingReply);
     if (asking) {
       undoText.textContent = undoState.status === 'waiting'
         ? '已申请悔棋（撤回最近 ' + undoState.count + ' 手），等待对方同意…'
         : '对方已同意，正在完成悔棋…';
     } else {
-      undoText.textContent = undoState.status === 'waiting'
-        ? '对方申请悔棋（撤回最近 ' + undoState.count + ' 手），是否同意？'
-        : '已同意，正在悔棋…';
+      undoText.textContent = '已同意，正在悔棋…';
     }
   }
 
@@ -1680,6 +1734,7 @@
     btn.addEventListener('click', function () {
       var e = btn.getAttribute('data-e');
       showEmoji(e);
+      appendChat(e, true, true);
       publish({ t: 'emoji', e: e }).catch(function () {});
       btn.blur();
     });
