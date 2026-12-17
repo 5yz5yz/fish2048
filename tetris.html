@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>摸鱼俄罗斯方块</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(160deg, #fdf2f8 0%, #ede9fe 100%);
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    color: #4a3b5c;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .hidden { display: none !important; }
+
+  #app { width: min(92vw, 440px); padding: 16px 0; }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+  h1 { font-size: 21px; margin: 0; letter-spacing: 1px; color: #6d28d9; white-space: nowrap; }
+  .scores { display: flex; gap: 8px; }
+  .score-box {
+    background: #fff;
+    border-radius: 12px;
+    padding: 6px 12px;
+    min-width: 68px;
+    text-align: center;
+    box-shadow: 0 4px 12px rgba(139, 92, 246, .12);
+  }
+  .score-box .label { display: block; font-size: 11px; color: #9a86b0; letter-spacing: 1px; }
+  .score-box .val { font-size: 19px; font-weight: 800; color: #5b21b6; font-variant-numeric: tabular-nums; }
+
+  .actions { display: flex; gap: 8px; margin-bottom: 12px; }
+  button, a.btn {
+    font-family: inherit;
+    cursor: pointer;
+    border: none;
+    border-radius: 12px;
+    padding: 9px 18px;
+    font-size: 14px;
+    font-weight: 700;
+    background: #fff;
+    color: #6d28d9;
+    box-shadow: 0 4px 12px rgba(139, 92, 246, .15);
+    transition: transform .1s ease, box-shadow .1s ease;
+  }
+  a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+  button:hover, a.btn:hover { transform: translateY(-1px); }
+  button:active, a.btn:active { transform: translateY(1px) scale(.98); }
+
+  .game-area {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    align-items: stretch;
+  }
+  .board-wrap {
+    position: relative;
+    height: min(60vh, 560px);
+    aspect-ratio: 1 / 2;
+  }
+  #board {
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #e6daf4;
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(139, 92, 246, .18);
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .84);
+    backdrop-filter: blur(3px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    z-index: 10;
+    text-align: center;
+    padding: 14px;
+  }
+  #overlayText { font-size: 17px; font-weight: 800; color: #5b21b6; margin: 0; }
+  #overlayBtn {
+    background: linear-gradient(135deg, #a78bfa, #ec4899);
+    color: #fff;
+    padding: 10px 24px;
+    font-size: 14px;
+  }
+
+  .side { display: flex; flex-direction: column; gap: 10px; width: 92px; }
+  .panel {
+    background: #fff;
+    border-radius: 14px;
+    padding: 8px 8px 10px;
+    box-shadow: 0 4px 12px rgba(139, 92, 246, .12);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .panel-label { font-size: 11px; color: #9a86b0; letter-spacing: 1px; }
+  #next { width: 76px; height: 76px; }
+  .stats { flex-direction: row; justify-content: space-around; padding: 10px 6px; }
+  .stats > div { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .stats .num { font-size: 18px; font-weight: 800; color: #5b21b6; font-variant-numeric: tabular-nums; }
+
+  .touch-controls { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+  .touch-controls button {
+    flex: 1;
+    padding: 12px 0;
+    font-size: 18px;
+    touch-action: none;
+  }
+
+  .hint {
+    margin: 14px 0 0;
+    text-align: center;
+    font-size: 12px;
+    color: #9a86b0;
+    line-height: 1.7;
+  }
+  kbd {
+    background: #fff;
+    border: 1px solid #e3d7f5;
+    border-radius: 6px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-family: inherit;
+    color: #6d28d9;
+  }
+
+  /* 伪装成财务表格的“老板键”界面 */
+  #boss {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: #fff;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    padding: 0;
+    overflow: hidden;
+  }
+  .sheet {
+    width: 100%;
+    height: 100%;
+    background: #fff;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    font-family: "DengXian", "等线", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .sheet-title {
+    background: #217346;
+    color: #fff;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+  }
+  .sheet-title-right { font-size: 12px; opacity: .85; }
+  .sheet-formula {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #d4d4d4;
+    background: #fff;
+    color: #333;
+  }
+  .sheet-formula .addr {
+    border: 1px solid #d4d4d4;
+    border-radius: 2px;
+    padding: 2px 10px;
+    min-width: 56px;
+    text-align: center;
+    color: #333;
+  }
+  .sheet-formula .fx { color: #217346; font-style: italic; font-weight: 700; font-family: Georgia, serif; }
+  .sheet-formula .val {
+    flex: 1;
+    border: 1px solid #d4d4d4;
+    border-radius: 2px;
+    padding: 2px 10px;
+    font-family: Consolas, "Courier New", monospace;
+    color: #333;
+  }
+  .sheet-wrap { flex: 1; overflow: auto; background: #fff; }
+  .sheet-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 640px; }
+  .sheet-table th {
+    background: #f3f3f3;
+    color: #666;
+    font-weight: 600;
+    font-size: 12px;
+    border: 1px solid #d4d4d4;
+    padding: 3px 4px;
+    text-align: center;
+  }
+  .sheet-table td {
+    border: 1px solid #d4d4d4;
+    padding: 5px 8px;
+    color: #222;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sheet-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .sheet-table td.center { text-align: center; }
+  .sheet-table tr:first-child th { border-top: none; }
+  .sheet-table .total td { font-weight: 700; background: #f7fbf8; }
+  .sheet-table .sel { outline: 2px solid #217346; outline-offset: -2px; background: #eaf4ee; }
+  .sheet-status {
+    padding: 5px 14px;
+    font-size: 12px;
+    color: #666;
+    border-top: 1px solid #d4d4d4;
+    background: #fff;
+  }
+  .sheet-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 0 12px;
+    background: #f3f3f3;
+    border-top: 1px solid #d4d4d4;
+    font-size: 12px;
+  }
+  .sheet-tabs span { padding: 6px 16px; color: #555; }
+  .sheet-tabs .active { background: #217346; color: #fff; font-weight: 600; }
+  .esc-hint {
+    position: fixed;
+    right: 14px;
+    bottom: 10px;
+    font-size: 12px;
+    color: #9ca3af;
+    opacity: .55;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🧱 摸鱼俄罗斯方块</h1>
+    <div class="scores">
+      <div class="score-box"><span class="label">分数</span><span class="val" id="score">0</span></div>
+      <div class="score-box"><span class="label">最高</span><span class="val" id="best">0</span></div>
+    </div>
+  </header>
+
+  <div class="actions">
+    <button id="pauseBtn" type="button">⏸ 暂停</button>
+    <button id="newBtn" type="button">🔄 新游戏</button>
+    <a class="btn" href="index.html">🐱 2048</a>
+  </div>
+
+  <div class="game-area">
+    <div class="board-wrap">
+      <canvas id="board"></canvas>
+      <div id="overlay" class="overlay hidden">
+        <p id="overlayText"></p>
+        <button id="overlayBtn" type="button"></button>
+      </div>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <span class="panel-label">下一个</span>
+        <canvas id="next"></canvas>
+      </div>
+      <div class="panel stats">
+        <div><span class="panel-label">行数</span><span class="num" id="lines">0</span></div>
+        <div><span class="panel-label">等级</span><span class="num" id="level">1</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="touch-controls">
+    <button type="button" data-act="left">◀</button>
+    <button type="button" data-act="rot">↻</button>
+    <button type="button" data-act="down">▼</button>
+    <button type="button" data-act="right">▶</button>
+    <button type="button" data-act="drop">⤓</button>
+  </div>
+
+  <p class="hint">← → 移动 · ↑/X 旋转 · ↓ 软降 · 空格 瞬降 · P 暂停 · 按 <kbd>Esc</kbd> 一键伪装成财务表格</p>
+</div>
+
+<div id="boss" class="hidden">
+  <div class="sheet">
+    <div class="sheet-title">
+      <span>2026年Q4费用报销明细表.xlsx</span>
+      <span class="sheet-title-right">只读 · 已自动保存</span>
+    </div>
+    <div class="sheet-formula">
+      <span class="addr">E13</span>
+      <span class="fx">fx</span>
+      <span class="val">=SUM(E2:E12)</span>
+    </div>
+    <div class="sheet-wrap">
+      <table class="sheet-table">
+        <colgroup>
+          <col style="width:34px">
+          <col style="width:48px">
+          <col style="width:92px">
+          <col style="width:76px">
+          <col style="width:92px">
+          <col style="width:112px">
+          <col>
+        </colgroup>
+        <tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr>
+        <tr><th>1</th><td class="center">序号</td><td class="center">日期</td><td class="center">部门</td><td class="center">费用类型</td><td class="center">金额（元）</td><td class="center">备注</td></tr>
+        <tr><th>2</th><td class="center">1</td><td class="center">2026-10-08</td><td>市场部</td><td>差旅费</td><td class="num">3,260.00</td><td>北京出差</td></tr>
+        <tr><th>3</th><td class="center">2</td><td class="center">2026-10-12</td><td>研发部</td><td>办公用品</td><td class="num">1,458.50</td><td>键鼠耗材</td></tr>
+        <tr><th>4</th><td class="center">3</td><td class="center">2026-10-15</td><td>财务部</td><td>培训费</td><td class="num">4,800.00</td><td>报表实务培训</td></tr>
+        <tr><th>5</th><td class="center">4</td><td class="center">2026-10-21</td><td>行政部</td><td>物业水电</td><td class="num">6,320.00</td><td>10月摊销</td></tr>
+        <tr><th>6</th><td class="center">5</td><td class="center">2026-10-28</td><td>市场部</td><td>业务招待</td><td class="num">2,180.00</td><td>客户接待</td></tr>
+        <tr><th>7</th><td class="center">6</td><td class="center">2026-11-05</td><td>人事部</td><td>招聘费用</td><td class="num">1,500.00</td><td>招聘平台年费</td></tr>
+        <tr><th>8</th><td class="center">7</td><td class="center">2026-11-11</td><td>研发部</td><td>差旅费</td><td class="num">4,120.00</td><td>深圳出差</td></tr>
+        <tr><th>9</th><td class="center">8</td><td class="center">2026-11-18</td><td>财务部</td><td>审计费</td><td class="num">8,000.00</td><td>年审预付款</td></tr>
+        <tr><th>10</th><td class="center">9</td><td class="center">2026-11-25</td><td>行政部</td><td>办公用品</td><td class="num">980.00</td><td>打印耗材</td></tr>
+        <tr><th>11</th><td class="center">10</td><td class="center">2026-12-02</td><td>市场部</td><td>推广费</td><td class="num">9,500.00</td><td>线上投放</td></tr>
+        <tr><th>12</th><td class="center">11</td><td class="center">2026-12-09</td><td>研发部</td><td>云服务</td><td class="num">3,460.00</td><td>服务器续费</td></tr>
+        <tr class="total"><th>13</th><td></td><td></td><td></td><td class="center">合计</td><td class="num sel">45,578.50</td><td></td></tr>
+      </table>
+    </div>
+    <div class="sheet-status">就绪　平均值: 4,143.50　计数: 11　求和: 45,578.50</div>
+    <div class="sheet-tabs">
+      <span class="active">费用明细</span>
+      <span>预算对比</span>
+      <span>汇总</span>
+    </div>
+  </div>
+  <div class="esc-hint">Esc</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var COLS = 10, ROWS = 20;
+  var STORE_BEST = 'fish_tetris_best';
+
+  var SHAPES = {
+    I: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+    J: [[1,0,0],[1,1,1],[0,0,0]],
+    L: [[0,0,1],[1,1,1],[0,0,0]],
+    O: [[1,1],[1,1]],
+    S: [[0,1,1],[1,1,0],[0,0,0]],
+    T: [[0,1,0],[1,1,1],[0,0,0]],
+    Z: [[1,1,0],[0,1,1],[0,0,0]]
+  };
+  var COLORS = {
+    I: '#67e8f9', J: '#93c5fd', L: '#fdba74', O: '#fcd34d',
+    S: '#86efac', T: '#c4b5fd', Z: '#fda4af'
+  };
+
+  var boardCanvas = document.getElementById('board');
+  var bctx = boardCanvas.getContext('2d');
+  var nextCanvas = document.getElementById('next');
+  var nctx = nextCanvas.getContext('2d');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var linesEl = document.getElementById('lines');
+  var levelEl = document.getElementById('level');
+  var overlay = document.getElementById('overlay');
+  var overlayText = document.getElementById('overlayText');
+  var overlayBtn = document.getElementById('overlayBtn');
+  var pauseBtn = document.getElementById('pauseBtn');
+  var newBtn = document.getElementById('newBtn');
+  var bossEl = document.getElementById('boss');
+
+  var grid = emptyGrid();
+  var piece = null;
+  var queue = [];
+  var bag = null;
+  var score = 0;
+  var best = parseInt(localStorage.getItem(STORE_BEST) || '0', 10) || 0;
+  var lines = 0;
+  var level = 1;
+  var paused = false;
+  var over = false;
+  var bossMode = false;
+  var overlayAction = null;
+  var dropAcc = 0;
+  var lastTime = 0;
+  var flashes = []; // { topRow, count, t0 }
+  var cell = 30;    // CSS 像素/格
+  var dpr = 1;
+
+  /* ---------- 基础逻辑 ---------- */
+
+  function emptyGrid() {
+    var g = [];
+    for (var r = 0; r < ROWS; r++) g.push(new Array(COLS).fill(null));
+    return g;
+  }
+
+  function rotateCW(m) {
+    return m[0].map(function (_, i) {
+      return m.map(function (row) { return row[i]; }).reverse();
+    });
+  }
+
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+  }
+
+  function nextType() {
+    if (!bag || bag.length === 0) bag = shuffle(Object.keys(SHAPES));
+    return bag.pop();
+  }
+
+  function makePiece(type) {
+    var m = SHAPES[type].map(function (row) { return row.slice(); });
+    return { type: type, m: m, x: Math.floor((COLS - m[0].length) / 2), y: 0 };
+  }
+
+  function collide(p, m, x, y) {
+    m = m || p.m;
+    x = (x === undefined) ? p.x : x;
+    y = (y === undefined) ? p.y : y;
+    for (var r = 0; r < m.length; r++) {
+      for (var c = 0; c < m[r].length; c++) {
+        if (!m[r][c]) continue;
+        var gx = x + c, gy = y + r;
+        if (gx < 0 || gx >= COLS || gy >= ROWS) return true;
+        if (gy >= 0 && grid[gy][gx]) return true;
+      }
+    }
+    return false;
+  }
+
+  function spawn() {
+    piece = makePiece(queue.shift());
+    queue.push(nextType());
+    drawNext();
+    if (collide(piece)) endGame();
+  }
+
+  function move(dx) {
+    if (paused || over || bossMode || !piece) return;
+    if (!collide(piece, piece.m, piece.x + dx, piece.y)) piece.x += dx;
+  }
+
+  function tryRotateTo(rm) {
+    var kicks = [0, -1, 1, -2, 2];
+    for (var i = 0; i < kicks.length; i++) {
+      if (!collide(piece, rm, piece.x + kicks[i], piece.y)) {
+        piece.m = rm;
+        piece.x += kicks[i];
+        return;
+      }
+    }
+  }
+
+  function rotateCWOnce() {
+    if (paused || over || bossMode || !piece) return;
+    tryRotateTo(rotateCW(piece.m));
+  }
+
+  function rotateCCW() {
+    if (paused || over || bossMode || !piece) return;
+    var m = piece.m;
+    tryRotateTo(rotateCW(rotateCW(rotateCW(m))));
+  }
+
+  function addScore(n) {
+    score += n;
+    if (score > best) {
+      best = score;
+      localStorage.setItem(STORE_BEST, String(best));
+    }
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(best);
+  }
+
+  function updateStats() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(best);
+    linesEl.textContent = String(lines);
+    levelEl.textContent = String(level);
+  }
+
+  function softDrop() {
+    if (paused || over || bossMode || !piece) return;
+    dropAcc = 0;
+    if (!collide(piece, piece.m, piece.x, piece.y + 1)) {
+      piece.y++;
+      addScore(1);
+    } else {
+      lockPiece();
+    }
+  }
+
+  function hardDrop() {
+    if (paused || over || bossMode || !piece) return;
+    var d = 0;
+    while (!collide(piece, piece.m, piece.x, piece.y + 1)) {
+      piece.y++;
+      d++;
+    }
+    addScore(d * 2);
+    lockPiece();
+  }
+
+  function lockPiece() {
+    var topOut = false;
+    for (var r = 0; r < piece.m.length; r++) {
+      for (var c = 0; c < piece.m[r].length; c++) {
+        if (!piece.m[r][c]) continue;
+        var gy = piece.y + r, gx = piece.x + c;
+        if (gy < 0) { topOut = true; continue; }
+        grid[gy][gx] = piece.type;
+      }
+    }
+
+    // 消行
+    var cleared = [];
+    for (var rr = 0; rr < ROWS; rr++) {
+      var full = true;
+      for (var cc = 0; cc < COLS; cc++) {
+        if (!grid[rr][cc]) { full = false; break; }
+      }
+      if (full) cleared.push(rr);
+    }
+    if (cleared.length) {
+      var topRow = cleared[cleared.length - 1] - cleared.length + 1;
+      flashes.push({ topRow: topRow, count: cleared.length, t0: performance.now() });
+      grid = grid.filter(function (_, idx) { return cleared.indexOf(idx) === -1; });
+      for (var i = 0; i < cleared.length; i++) {
+        grid.unshift(new Array(COLS).fill(null));
+      }
+      var table = [0, 100, 300, 500, 800];
+      addScore((table[cleared.length] || 800) * level);
+      lines += cleared.length;
+      level = 1 + Math.floor(lines / 10);
+      updateStats();
+    }
+
+    if (topOut) { endGame(); return; }
+    spawn();
+  }
+
+  /* ---------- 流程 ---------- */
+
+  function showOverlay(text, btnText, action) {
+    overlayText.textContent = text;
+    overlayBtn.textContent = btnText;
+    overlayAction = action;
+    overlay.classList.remove('hidden');
+  }
+
+  function hideOverlay() {
+    overlay.classList.add('hidden');
+    overlayAction = null;
+  }
+
+  function endGame() {
+    over = true;
+    showOverlay('😿 游戏结束 得分 ' + score, '再来一局', function () { newGame(); });
+  }
+
+  function togglePause() {
+    if (over) return;
+    paused = !paused;
+    pauseBtn.textContent = paused ? '▶ 继续' : '⏸ 暂停';
+    if (paused) {
+      showOverlay('⏸ 已暂停', '继续', function () { togglePause(); });
+    } else {
+      hideOverlay();
+    }
+    pauseBtn.blur();
+  }
+
+  function newGame() {
+    grid = emptyGrid();
+    score = 0;
+    lines = 0;
+    level = 1;
+    over = false;
+    paused = false;
+    flashes = [];
+    dropAcc = 0;
+    queue = [];
+    bag = null;
+    for (var i = 0; i < 5; i++) queue.push(nextType());
+    piece = null;
+    pauseBtn.textContent = '⏸ 暂停';
+    hideOverlay();
+    updateStats();
+    spawn();
+    newBtn.blur();
+  }
+
+  function toggleBoss() {
+    bossMode = !bossMode;
+    bossEl.classList.toggle('hidden', !bossMode);
+  }
+
+  /* ---------- 绘制 ---------- */
+
+  function roundRect(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawBlock(ctx, px, py, size, color, alpha) {
+    var inset = size * 0.07;
+    var x = px + inset, y = py + inset, s = size - inset * 2;
+    if (alpha !== undefined) ctx.globalAlpha = alpha;
+    roundRect(ctx, x, y, s, s, s * 0.22);
+    ctx.fillStyle = color;
+    ctx.fill();
+    roundRect(ctx, x + s * 0.14, y + s * 0.12, s * 0.72, s * 0.2, s * 0.1);
+    ctx.fillStyle = 'rgba(255,255,255,.38)';
+    ctx.fill();
+    if (alpha !== undefined) ctx.globalAlpha = 1;
+  }
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    var rect = boardCanvas.getBoundingClientRect();
+    boardCanvas.width = Math.round(rect.width * dpr);
+    boardCanvas.height = Math.round(rect.height * dpr);
+    cell = rect.width / COLS;
+    var nrect = nextCanvas.getBoundingClientRect();
+    nextCanvas.width = Math.round(nrect.width * dpr);
+    nextCanvas.height = Math.round(nrect.height * dpr);
+    drawNext();
+  }
+
+  function drawNext() {
+    var cw = nextCanvas.width / dpr, ch = nextCanvas.height / dpr;
+    nctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    nctx.clearRect(0, 0, cw, ch);
+    if (!queue || queue.length === 0) return;
+    var type = queue[0];
+    var m = SHAPES[type];
+    var minR = 99, maxR = -1, minC = 99, maxC = -1;
+    for (var r = 0; r < m.length; r++) {
+      for (var c = 0; c < m[r].length; c++) {
+        if (!m[r][c]) continue;
+        if (r < minR) minR = r;
+        if (r > maxR) maxR = r;
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+    }
+    var bw = maxC - minC + 1, bh = maxR - minR + 1;
+    var size = Math.min(cw, ch) / 4.4;
+    var ox = (cw - bw * size) / 2 - minC * size;
+    var oy = (ch - bh * size) / 2 - minR * size;
+    for (r = 0; r < m.length; r++) {
+      for (c = 0; c < m[r].length; c++) {
+        if (m[r][c]) drawBlock(nctx, ox + c * size, oy + r * size, size, COLORS[type]);
+      }
+    }
+  }
+
+  function draw(now) {
+    var w = boardCanvas.width / dpr, h = boardCanvas.height / dpr;
+    var s = cell;
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bctx.clearRect(0, 0, w, h);
+
+    // 背景格
+    for (var r = 0; r < ROWS; r++) {
+      for (var c = 0; c < COLS; c++) {
+        roundRect(bctx, c * s + s * 0.07, r * s + s * 0.07, s * 0.86, s * 0.86, s * 0.22);
+        bctx.fillStyle = 'rgba(255,255,255,.45)';
+        bctx.fill();
+      }
+    }
+
+    // 已固定的方块
+    for (r = 0; r < ROWS; r++) {
+      for (c = 0; c < COLS; c++) {
+        if (grid[r][c]) drawBlock(bctx, c * s, r * s, s, COLORS[grid[r][c]]);
+      }
+    }
+
+    // 落点预览 + 当前方块
+    if (piece && !over) {
+      var gy = piece.y;
+      while (!collide(piece, piece.m, piece.x, gy + 1)) gy++;
+      var pr, pc, yPos;
+      for (pr = 0; pr < piece.m.length; pr++) {
+        for (pc = 0; pc < piece.m[pr].length; pc++) {
+          if (!piece.m[pr][pc]) continue;
+          yPos = gy + pr;
+          if (yPos >= 0) drawBlock(bctx, (piece.x + pc) * s, yPos * s, s, COLORS[piece.type], 0.25);
+        }
+      }
+      for (pr = 0; pr < piece.m.length; pr++) {
+        for (pc = 0; pc < piece.m[pr].length; pc++) {
+          if (!piece.m[pr][pc]) continue;
+          yPos = piece.y + pr;
+          if (yPos >= 0) drawBlock(bctx, (piece.x + pc) * s, yPos * s, s, COLORS[piece.type]);
+        }
+      }
+    }
+
+    // 消行闪光
+    if (flashes.length) {
+      for (var i = flashes.length - 1; i >= 0; i--) {
+        var f = flashes[i];
+        var k = 1 - (now - f.t0) / 180;
+        if (k <= 0) { flashes.splice(i, 1); continue; }
+        bctx.globalAlpha = k * 0.9;
+        bctx.fillStyle = '#ffffff';
+        roundRect(bctx, 0, f.topRow * s, w, f.count * s, 10);
+        bctx.fill();
+        bctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  /* ---------- 主循环 ---------- */
+
+  function loop(t) {
+    requestAnimationFrame(loop);
+    if (!lastTime) lastTime = t;
+    var dt = Math.min(100, t - lastTime);
+    lastTime = t;
+
+    if (!paused && !over && !bossMode && piece) {
+      dropAcc += dt;
+      var interval = Math.max(90, 800 - (level - 1) * 70);
+      while (dropAcc >= interval) {
+        dropAcc -= interval;
+        if (!collide(piece, piece.m, piece.x, piece.y + 1)) {
+          piece.y++;
+        } else {
+          lockPiece();
+          break;
+        }
+      }
+    }
+    draw(t);
+  }
+
+  /* ---------- 输入 ---------- */
+
+  overlayBtn.addEventListener('click', function () {
+    var a = overlayAction;
+    if (a) a();
+  });
+  pauseBtn.addEventListener('click', togglePause);
+  newBtn.addEventListener('click', function () { newGame(); });
+
+  window.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k === 'Escape' || k === '`') {
+      if (!e.repeat) toggleBoss();
+      return;
+    }
+    if (bossMode) return;
+    if (k === 'p' || k === 'P') {
+      if (!e.repeat) togglePause();
+    } else if (k === 'ArrowLeft' || k === 'a' || k === 'A') {
+      e.preventDefault();
+      move(-1);
+    } else if (k === 'ArrowRight' || k === 'd' || k === 'D') {
+      e.preventDefault();
+      move(1);
+    } else if (k === 'ArrowDown' || k === 's' || k === 'S') {
+      e.preventDefault();
+      softDrop();
+    } else if (k === 'ArrowUp' || k === 'w' || k === 'W' || k === 'x' || k === 'X') {
+      e.preventDefault();
+      rotateCWOnce();
+    } else if (k === 'z' || k === 'Z') {
+      e.preventDefault();
+      rotateCCW();
+    } else if (k === ' ') {
+      e.preventDefault();
+      if (!e.repeat) hardDrop();
+    }
+  });
+
+  // 触屏按钮（按住连发）
+  var holdTimeout = null, holdInterval = null;
+  function stopHold() {
+    clearTimeout(holdTimeout);
+    clearInterval(holdInterval);
+    holdTimeout = holdInterval = null;
+  }
+  function doAct(act) {
+    if (act === 'left') move(-1);
+    else if (act === 'right') move(1);
+    else if (act === 'down') softDrop();
+    else if (act === 'rot') rotateCWOnce();
+    else if (act === 'drop') hardDrop();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.touch-controls button'), function (btn) {
+    var act = btn.getAttribute('data-act');
+    btn.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      doAct(act);
+      if (act === 'left' || act === 'right' || act === 'down') {
+        stopHold();
+        holdTimeout = setTimeout(function () {
+          holdInterval = setInterval(function () { doAct(act); }, 90);
+        }, 220);
+      }
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      btn.addEventListener(ev, stopHold);
+    });
+  });
+
+  window.addEventListener('resize', resize);
+
+  /* ---------- 启动 ---------- */
+
+  updateStats();
+  resize();
+  newGame();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
