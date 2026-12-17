@@ -436,8 +436,12 @@
   'use strict';
 
   var SIZE = 15;
-  var NTFY = 'https://ntfy.sh/';
-  var WSS = 'wss://ntfy.sh/';
+  // 同时连多个公共频道：只要双方有一个共同可用的服务器就能对战。
+  var NTFY_SERVERS = [
+    'https://push.tchncs.de/',
+    'https://ntfy.tedomum.fr/',
+    'https://notify.utilibre.org/'
+  ];
   var TOPIC_PREFIX = 'fish-gomoku-';
   var STORE_SESSION = 'fish_gomoku_session';
   var CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -484,14 +488,24 @@
   var hoverCell = null;
   var bossMode = false;
 
-  var stream = null;
-  var connected = false;
-  var connectionTimer = null;
-  var receiveStatus = '';
+  var conns = NTFY_SERVERS.map(function (base) {
+    return {
+      base: base,
+      wss: base.replace(/^https:/, 'wss:'),
+      topic: '',
+      stream: null,
+      connected: false,
+      status: '',
+      openTimer: null,
+      retryTimer: null
+    };
+  });
+  var publishSeq = 0;
   var sendError = '';
-  var retryAfter = 0;
   var seenIds = {};
+  var seenMids = {};
   var seenCount = 0;
+  var seenMidCount = 0;
   var syncTimer = null;
   var toastTimer = null;
 
@@ -539,36 +553,54 @@
 
   /* ---------- 房间与连接 ---------- */
 
-  function publish(obj) {
-    if (!room.topic) return Promise.resolve();
-    if (Date.now() < retryAfter) return Promise.reject(new Error(sendError));
-    obj.from = me.pid;
-    // ntfy 的主题接口接收文本，直接发送 JSON 字符串，避免跨域预检。
+  function activeConns() {
+    return conns.filter(function (c) { return c.connected && c.topic === room.topic; });
+  }
+
+  function postMessage(conn, topic, body) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, 10000);
-    return fetch(NTFY + room.topic, {
+    // 直接发送文本，避免跨域预检；ntfy 的发布接口返回 200 即表示已接收。
+    return fetch(conn.base + topic, {
       method: 'POST',
       signal: controller.signal,
-      body: JSON.stringify(obj)
+      body: body
     }).then(function (r) {
-      if (!r.ok) throw r;
-      if (inRoom && obj.from === me.pid && Date.now() >= retryAfter) {
-        sendError = '';
-        updateUI();
-      }
-    }).catch(function (err) {
-      if (inRoom && obj.from === me.pid) {
-        if (err.status === 429) {
-          retryAfter = Date.now() + 60000;
-          sendError = 'ntfy.sh 限流（429），稍后自动重试';
-        } else if (Date.now() >= retryAfter) {
-          sendError = err.status ? '发送失败（HTTP ' + err.status + '），正在重连…'
-                                 : '无法发送消息到 ntfy.sh，请检查网络';
+      if (!r.ok) return { error: r };
+      return { ok: true };
+    }, function (err) {
+      return { error: err };
+    }).finally(function () { clearTimeout(timer); });
+  }
+
+  function publish(obj) {
+    if (!room.topic) return Promise.resolve();
+    var targets = activeConns();
+    if (!targets.length) return Promise.reject(new Error('public channel not ready'));
+    obj.from = me.pid;
+    if (!obj.mid) obj.mid = genPid();
+    var topic = room.topic;
+    var body = JSON.stringify(obj);
+    var seq = ++publishSeq;
+    return Promise.all(targets.map(function (c) {
+      return postMessage(c, topic, body);
+    })).then(function (results) {
+      var failures = results.filter(function (r) { return !r.ok; });
+      var firstErr = failures.length ? failures[0].error : null;
+      if (inRoom && room.topic === topic && obj.from === me.pid && seq === publishSeq) {
+        if (failures.length < results.length) {
+          sendError = '';
+        } else if (firstErr && firstErr.status === 429) {
+          sendError = '公共频道限流，稍后自动重试…';
+        } else if (firstErr && firstErr.status) {
+          sendError = '公共频道暂时不可用，正在重试…';
+        } else {
+          sendError = '无法连接公共频道，请检查网络后重试';
         }
         updateUI();
       }
-      throw err;
-    }).finally(function () { clearTimeout(timer); });
+      if (failures.length === results.length) throw firstErr || new Error('send failed');
+    });
   }
 
   function sendJoin() {
@@ -579,66 +611,102 @@
     publish({ t: 'sync', black: room.black, moves: room.moves }).catch(function () {});
   }
 
-  function disconnect() {
-    clearTimeout(connectionTimer);
-    clearTimeout(syncTimer);
-    connected = false;
-    if (stream) {
-      var old = stream;
-      stream = null;
-      old.close();
+  function closeStream(conn) {
+    clearTimeout(conn.openTimer);
+    clearTimeout(conn.retryTimer);
+    conn.openTimer = null;
+    conn.retryTimer = null;
+    conn.connected = false;
+    var old = conn.stream;
+    conn.stream = null;
+    if (old) {
+      old.onopen = old.onerror = old.onclose = old.onmessage = null;
+      try { old.close(); } catch (e) {}
     }
   }
 
-  function connect(useSSE) {
-    if (!inRoom) return;
-    disconnect();
-    receiveStatus = useSSE ? '正在尝试备用连接…' : '正在连接 ntfy.sh…';
+  function disconnect() {
+    clearTimeout(syncTimer);
+    conns.forEach(function (c) {
+      closeStream(c);
+      c.topic = '';
+      c.status = '';
+    });
+    sendError = '';
+    publishSeq++;
+  }
+
+  function handleEnvelope(conn, raw) {
+    var data;
+    try { data = JSON.parse(raw); } catch (e) { return; }
+    if (!data || data.event !== 'message' || !data.id || data.topic !== room.topic) return;
+    var sid = conn.base + '#' + data.id;
+    if (seenIds[sid]) return;
+    seenIds[sid] = 1;
+    if (++seenCount > 1000) { seenIds = {}; seenCount = 0; seenIds[sid] = 1; }
+    var m;
+    try { m = JSON.parse(data.message); } catch (e) { return; }
+    if (!m || typeof m !== 'object' || !m.from || !m.mid) return;
+    if (seenMids[m.mid]) return;
+    seenMids[m.mid] = 1;
+    if (++seenMidCount > 1000) { seenMids = {}; seenMidCount = 0; seenMids[m.mid] = 1; }
+    onMsg(m);
+  }
+
+  function connectServer(conn, useSSE) {
+    if (!inRoom || conn.topic !== room.topic) return;
+    closeStream(conn);
+    conn.status = useSSE ? '正在尝试备用连接…' : '正在连接公共频道…';
     updateUI();
     var sock = null;
     function failed() {
-      if (!inRoom || stream !== sock) return;
-      disconnect();
+      if (conn.stream !== sock || !inRoom) return;
+      closeStream(conn);
       // 部分网络不支持 WebSocket，改用同一主题的 HTTP 事件流。
       if (!useSSE && window.EventSource) {
-        connect(true);
+        connectServer(conn, true);
         return;
       }
-      receiveStatus = '无法连接 ntfy.sh，正在重试…';
+      conn.status = '连接失败，重试中…';
+      conn.retryTimer = setTimeout(function () {
+        if (inRoom && conn.topic === room.topic) connectServer(conn, false);
+      }, 5000);
       updateUI();
-      connectionTimer = setTimeout(function () { connect(); }, 5000);
     }
     try {
-      sock = useSSE ? new EventSource(NTFY + room.topic + '/sse')
-                    : new WebSocket(WSS + room.topic + '/ws');
+      sock = useSSE ? new EventSource(conn.base + conn.topic + '/sse')
+                    : new WebSocket(conn.wss + conn.topic + '/ws');
     } catch (e) {
-      failed();
+      conn.status = '连接失败，重试中…';
+      conn.retryTimer = setTimeout(function () {
+        if (inRoom && conn.topic === room.topic) connectServer(conn, false);
+      }, 5000);
       return;
     }
-    stream = sock;
-    connectionTimer = setTimeout(failed, 10000);
+    conn.stream = sock;
+    conn.openTimer = setTimeout(failed, 12000);
     sock.onopen = function () {
-      if (stream !== sock || connected) return;
-      clearTimeout(connectionTimer);
-      connected = true;
-      receiveStatus = '';
+      if (conn.stream !== sock || conn.connected) return;
+      clearTimeout(conn.openTimer);
+      conn.openTimer = null;
+      conn.connected = true;
+      conn.status = '';
       updateUI();
       sendJoin();
     };
     sock.onerror = failed;
     if (!useSSE) sock.onclose = failed;
     sock.onmessage = function (ev) {
-      if (stream !== sock) return;
-      var data;
-      try { data = JSON.parse(ev.data); } catch (e) { return; }
-      if (!data || data.event !== 'message' || !data.id) return;
-      if (seenIds[data.id]) return;
-      seenIds[data.id] = 1;
-      if (++seenCount > 500) { seenIds = {}; seenCount = 0; seenIds[data.id] = 1; }
-      var m;
-      try { m = JSON.parse(data.message); } catch (e) { return; }
-      if (m && typeof m === 'object' && m.from) onMsg(m);
+      if (conn.stream !== sock || conn.topic !== room.topic) return;
+      handleEnvelope(conn, ev.data);
     };
+  }
+
+  function connect() {
+    if (!inRoom) return;
+    disconnect();
+    conns.forEach(function (c) { c.topic = room.topic; });
+    conns.forEach(function (c) { connectServer(c, false); });
   }
 
   function saveSession() {
@@ -727,8 +795,6 @@
     clearSession();
     setHash('');
     disconnect();
-    sendError = '';
-    retryAfter = 0;
     room = { code: '', topic: '', black: null, moves: [] };
     grid = [];
     winner = null;
@@ -759,7 +825,12 @@
   }
 
   function waitingReason() {
-    if (!connected) return receiveStatus || '正在连接 ntfy.sh…';
+    if (!activeConns().length) {
+      for (var i = 0; i < conns.length; i++) {
+        if (conns[i].topic === room.topic && conns[i].status) return conns[i].status;
+      }
+      return '正在连接公共频道…';
+    }
     if (sendError) return sendError;
     if (!room.black) return '等待房主同步棋局，正在重试…';
     if (!oppPresent()) return '已连接，等待对方加入…';
@@ -1229,7 +1300,7 @@
   }, 1000);
 
   setInterval(function () {
-    if (!inRoom || !connected || Date.now() < retryAfter) return;
+    if (!inRoom || !activeConns().length) return;
     // 未拿到黑棋身份时持续请求同步，普通心跳无法补回丢失的 join。
     if (!room.black || sendError || (me.pid !== room.black && !oppOnline())) {
       sendJoin();
