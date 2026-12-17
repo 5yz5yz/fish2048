@@ -20,7 +20,7 @@
   }
   .hidden { display: none !important; }
 
-  #app { width: min(94vw, 480px); padding: 16px 0; }
+  #app { width: min(94vw, 480px); padding: 16px 0; margin: auto 0; }
 
   header {
     display: flex;
@@ -182,6 +182,63 @@
   .room-actions button { flex: 1; padding: 10px 0; font-size: 14px; }
   .emoji-row { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
   .emoji-row button { padding: 7px 10px; font-size: 18px; border-radius: 12px; line-height: 1; }
+
+  .chat-card {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 6px 20px rgba(139, 92, 246, .14);
+  }
+  .chat-title { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: #9a86b0; }
+  .chat-messages {
+    height: 148px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 2px;
+  }
+  .chat-empty { margin: auto 0; text-align: center; font-size: 12px; color: #b3a4c6; }
+  .chat-msg {
+    align-self: flex-start;
+    max-width: 82%;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: #f6f1fd;
+    color: #4a3b5c;
+    font-size: 13px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .chat-msg.me {
+    align-self: flex-end;
+    background: linear-gradient(135deg, #a78bfa, #ec4899);
+    color: #fff;
+  }
+  .chat-form { display: flex; gap: 8px; margin-top: 10px; }
+  #chatInput {
+    flex: 1;
+    min-width: 0;
+    font-family: inherit;
+    font-size: 16px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid #e3d7f5;
+    background: #fbf8ff;
+    color: #4a3b5c;
+    outline: none;
+  }
+  #chatInput:focus { border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167, 139, 250, .2); }
+  #chatSendBtn {
+    padding: 9px 16px;
+    font-size: 14px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #a78bfa, #ec4899);
+    color: #fff;
+    box-shadow: none;
+  }
 
   #toast {
     position: fixed;
@@ -400,6 +457,17 @@
       <button type="button" data-e="🐱">🐱</button>
       <button type="button" data-e="⚡">⚡</button>
     </div>
+
+    <div class="chat-card">
+      <p class="chat-title">💬 聊一聊</p>
+      <div id="chatMessages" class="chat-messages" aria-live="polite">
+        <p id="chatEmpty" class="chat-empty">还没有消息，打个招呼吧～</p>
+      </div>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" type="text" maxlength="100" autocomplete="off" placeholder="输入消息…" aria-label="聊天消息">
+        <button id="chatSendBtn" type="submit">发送</button>
+      </form>
+    </div>
   </div>
 
   <p class="hint">按 <kbd>Esc</kbd> 一键伪装成财务表格</p>
@@ -495,6 +563,9 @@
   var winRestartBtn = document.getElementById('winRestartBtn');
   var emojiLayer = document.getElementById('emojiLayer');
   var emojiRow = document.getElementById('emojiRow');
+  var chatMessagesEl = document.getElementById('chatMessages');
+  var chatInput = document.getElementById('chatInput');
+  var chatForm = document.getElementById('chatForm');
   var toastEl = document.getElementById('toast');
   var boardCanvas = document.getElementById('board');
   var ctx = boardCanvas.getContext('2d');
@@ -543,6 +614,8 @@
   var doneUndo = {};
   var doneUndoCount = 0;
   var UNDO_TTL = 30000;
+  var CHAT_MAX = 100;   // 单条消息字数上限
+  var CHAT_KEEP = 100;  // 页面保留最近消息条数
 
   /* ---------- 工具 ---------- */
 
@@ -842,6 +915,7 @@
     winOverlay.classList.add('hidden');
     roomView.classList.add('hidden');
     lobby.classList.remove('hidden');
+    clearChat();
   }
 
   /* ---------- 棋局逻辑 ---------- */
@@ -1132,6 +1206,15 @@
       return;
     }
 
+    if (m.t === 'chat') {
+      if (typeof m.text !== 'string') return;
+      var chatText = m.text.replace(/[\r\n]+/g, ' ').trim().slice(0, CHAT_MAX);
+      if (!chatText) return;
+      appendChat(chatText, false);
+      updateUI();
+      return;
+    }
+
     // ping 等：只更新在线状态
     updateUI();
   }
@@ -1297,6 +1380,44 @@
     span.style.left = (12 + Math.random() * 66) + '%';
     emojiLayer.appendChild(span);
     setTimeout(function () { span.remove(); }, 2300);
+  }
+
+  function appendChat(text, mine) {
+    var empty = document.getElementById('chatEmpty');
+    if (empty) empty.remove();
+    var item = document.createElement('div');
+    item.className = mine ? 'chat-msg me' : 'chat-msg';
+    item.textContent = text;
+    chatMessagesEl.appendChild(item);
+    while (chatMessagesEl.children.length > CHAT_KEEP) {
+      chatMessagesEl.removeChild(chatMessagesEl.firstChild);
+    }
+    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  }
+
+  function clearChat() {
+    chatMessagesEl.textContent = '';
+    var empty = document.createElement('p');
+    empty.id = 'chatEmpty';
+    empty.className = 'chat-empty';
+    empty.textContent = '还没有消息，打个招呼吧～';
+    chatMessagesEl.appendChild(empty);
+    chatInput.value = '';
+  }
+
+  function sendChat() {
+    if (!inRoom) return;
+    var text = chatInput.value.replace(/[\r\n]+/g, ' ').trim().slice(0, CHAT_MAX);
+    if (!text) return;
+    if (!activeConns().length) {
+      toast('公共频道还没连上，稍后再发');
+      return;
+    }
+    appendChat(text, true);
+    chatInput.value = '';
+    publish({ t: 'chat', text: text }).catch(function () {
+      toast('聊天消息发送失败，请检查网络');
+    });
   }
 
   /* ---------- 界面更新 ---------- */
@@ -1562,6 +1683,11 @@
       publish({ t: 'emoji', e: e }).catch(function () {});
       btn.blur();
     });
+  });
+
+  chatForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    sendChat();
   });
 
   boardCanvas.addEventListener('pointermove', function (e) {
