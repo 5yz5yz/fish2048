@@ -619,7 +619,9 @@
   var room = {
     code: '',
     topic: '',
-    black: null,     // 黑棋（先手 / 房主）的 pid
+    host: '',        // 创建房间的房主 pid（负责同步棋局）
+    guest: null,     // 加入者的 pid
+    black: null,     // 本局黑棋（先手）的 pid；下一局可能换人
     moves: []        // [[x, y], ...] 偶数步黑、奇数步白
   };
   var grid = [];        // 15x15：0 空 / 1 黑 / 2 白
@@ -758,11 +760,11 @@
   }
 
   function sendJoin() {
-    publish({ t: 'join', black: room.black }).catch(function () {});
+    publish({ t: 'join', host: room.host, black: room.black }).catch(function () {});
   }
 
   function sendSync() {
-    publish({ t: 'sync', black: room.black, moves: room.moves }).catch(function () {});
+    publish({ t: 'sync', host: room.host, guest: room.guest, black: room.black, moves: room.moves }).catch(function () {});
   }
 
   function closeStream(conn) {
@@ -868,6 +870,8 @@
       sessionStorage.setItem(STORE_SESSION, JSON.stringify({
         code: room.code,
         pid: me.pid,
+        host: room.host,
+        guest: room.guest,
         black: room.black,
         moves: room.moves
       }));
@@ -897,6 +901,8 @@
     me.pid = genPid();
     room.code = genCode();
     room.topic = TOPIC_PREFIX + room.code;
+    room.host = me.pid;
+    room.guest = null;
     room.black = me.pid;
     room.moves = [];
     oppLastSeen = 0;
@@ -919,6 +925,8 @@
     me.pid = genPid();
     room.code = code;
     room.topic = TOPIC_PREFIX + code;
+    room.host = '';
+    room.guest = me.pid;
     room.black = null;
     room.moves = [];
     oppLastSeen = 0;
@@ -934,7 +942,9 @@
     me.pid = s.pid;
     room.code = s.code;
     room.topic = TOPIC_PREFIX + s.code;
-    room.black = s.black;
+    room.host = s.host || s.black || '';
+    room.guest = s.guest || (s.pid !== room.host ? s.pid : null);
+    room.black = s.black || room.host || null;
     room.moves = Array.isArray(s.moves) ? s.moves : [];
     oppLastSeen = 0;
     inRoom = true;
@@ -953,7 +963,7 @@
     doneUndo = {};
     doneUndoCount = 0;
     disconnect();
-    room = { code: '', topic: '', black: null, moves: [] };
+    room = { code: '', topic: '', host: '', guest: null, black: null, moves: [] };
     grid = [];
     winner = null;
     winCells = null;
@@ -970,6 +980,13 @@
   function myColor() {
     if (!room.black) return null;
     return me.pid === room.black ? 'black' : 'white';
+  }
+
+  function otherPid(pid) {
+    if (!pid) return null;
+    if (pid === room.host) return room.guest;
+    if (pid === room.guest) return room.host;
+    return null;
   }
 
   function turn() {
@@ -992,7 +1009,7 @@
       return '正在连接公共频道…';
     }
     if (sendError) return sendError;
-    if (!room.black) return '等待房主同步棋局，正在重试…';
+    if (!room.host || !room.black) return '等待房主同步棋局，正在重试…';
     if (!oppPresent()) return '已连接，等待对方加入…';
     if (!oppOnline()) return '对方好像掉线了，等待重连…';
     if (undoState) {
@@ -1057,11 +1074,14 @@
     if (m.from === me.pid) return;
     oppLastSeen = Date.now();
     if (m.t === 'join') {
-      // 加入者可能比房主先连上，此时要重新向房主请求棋局。
-      clearTimeout(syncTimer);
-      if (room.black) {
+      if (me.pid === room.host) {
+        // 房主记录加入者，并把当前执棋方和棋局同步给对方。
+        room.guest = m.from;
+        saveSession();
+        clearTimeout(syncTimer);
         syncTimer = setTimeout(sendSync, 150);
-      } else if (m.black === m.from) {
+      } else if (m.from === room.host || m.host === m.from || m.black === m.from) {
+        // 加入者先连上时，向房主请求同步。
         sendJoin();
       }
       updateUI();
@@ -1069,9 +1089,13 @@
     }
 
     if (m.t === 'sync') {
-      if (me.pid !== m.black) {
-        room.black = m.black;
-        if (Array.isArray(m.moves) && m.moves.length >= room.moves.length) {
+      var syncHost = m.host || m.from;
+      if (me.pid !== syncHost) {
+        var colorChanged = !!m.black && m.black !== room.black;
+        room.host = syncHost;
+        room.guest = me.pid;
+        room.black = m.black || syncHost;
+        if (Array.isArray(m.moves) && (colorChanged || m.moves.length >= room.moves.length)) {
           room.moves = m.moves;
         }
         recompute();
@@ -1239,6 +1263,9 @@
       if (undoState) {
         stopUndoTimers();
         undoState = null;
+      }
+      if (m.black && (m.black === room.host || m.black === room.guest)) {
+        room.black = m.black;
       }
       room.moves = [];
       recompute();
@@ -1417,12 +1444,19 @@
       toast('请先处理悔棋请求');
       return;
     }
+    // 上一局输的人执黑先下；本局尚未分出胜负时保持原执棋方。
+    var nextBlack = room.black;
+    if (winner) {
+      var loser = winner === 'black' ? otherPid(room.black) : room.black;
+      if (loser) nextBlack = loser;
+    }
+    room.black = nextBlack;
     room.moves = [];
     recompute();
     saveSession();
     renderAll();
     updateUI();
-    publish({ t: 'restart' }).catch(function () {});
+    publish({ t: 'restart', black: nextBlack }).catch(function () {});
   }
 
   function showEmoji(e) {
@@ -1834,8 +1868,8 @@
 
   setInterval(function () {
     if (!inRoom || !activeConns().length) return;
-    // 未拿到黑棋身份时持续请求同步，普通心跳无法补回丢失的 join。
-    if (!room.black || sendError || (me.pid !== room.black && !oppOnline())) {
+    // 未拿到房主/执棋方身份时持续请求同步，普通心跳无法补回丢失的 join。
+    if (!room.host || !room.black || sendError || (me.pid !== room.host && !oppOnline())) {
       sendJoin();
     } else if (oppPresent()) {
       publish({ t: 'ping' }).catch(function () {});
