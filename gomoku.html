@@ -203,7 +203,9 @@
     padding: 16px;
   }
   #winText { font-size: 20px; font-weight: 800; color: #5b21b6; margin: 0; }
+  .win-actions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
   #winRestartBtn { background: linear-gradient(135deg, #a78bfa, #ec4899); color: #fff; padding: 11px 26px; font-size: 15px; }
+  #winCloseBtn { background: #f6f1fd; color: #6d28d9; padding: 11px 20px; font-size: 14px; box-shadow: none; }
 
   .room-actions { display: flex; gap: 8px; margin-bottom: 10px; }
   .room-actions button { flex: 1; padding: 10px 0; font-size: 14px; }
@@ -469,7 +471,10 @@
       </div>
       <div id="winOverlay" class="board-overlay hidden">
         <p id="winText"></p>
-        <button id="winRestartBtn" type="button">🔄 再来一局</button>
+        <div class="win-actions">
+          <button id="winRestartBtn" type="button">🔄 再来一局</button>
+          <button id="winCloseBtn" type="button">关闭</button>
+        </div>
       </div>
     </div>
 
@@ -597,6 +602,7 @@
   var winOverlay = document.getElementById('winOverlay');
   var winText = document.getElementById('winText');
   var winRestartBtn = document.getElementById('winRestartBtn');
+  var winCloseBtn = document.getElementById('winCloseBtn');
   var emojiLayer = document.getElementById('emojiLayer');
   var emojiRow = document.getElementById('emojiRow');
   var chatMessagesEl = document.getElementById('chatMessages');
@@ -652,6 +658,10 @@
   var UNDO_TTL = 30000;
   var CHAT_MAX = 100;   // 单条消息字数上限
   var CHAT_KEEP = 100;  // 页面保留最近消息条数
+  var WIN_POPUP_DELAY = 3000;
+  var winPopupKey = '';
+  var winPopupState = '';
+  var winPopupTimer = null;
 
   /* ---------- 工具 ---------- */
 
@@ -949,6 +959,7 @@
     winCells = null;
     oppLastSeen = 0;
     winOverlay.classList.add('hidden');
+    resetWinPopup();
     roomView.classList.add('hidden');
     lobby.classList.remove('hidden');
     clearChat();
@@ -1501,13 +1512,41 @@
     turnChip.textContent = txt;
     turnChip.classList.toggle('wait', waiting);
 
-    if (winner && my) {
+    updateWinPopup(my);
+    renderUndoPanel();
+  }
+
+  function resetWinPopup() {
+    clearTimeout(winPopupTimer);
+    winPopupTimer = null;
+    winPopupKey = '';
+    winPopupState = '';
+    winOverlay.classList.add('hidden');
+  }
+
+  function updateWinPopup(my) {
+    if (!winner || !winCells) {
+      resetWinPopup();
+      return;
+    }
+    var key = winner + ':' + room.moves.length;
+    if (winPopupKey !== key) {
+      resetWinPopup();
+      winPopupKey = key;
+      winPopupState = 'pending';
+      winPopupTimer = setTimeout(function () {
+        winPopupTimer = null;
+        if (winPopupKey !== key || winPopupState !== 'pending') return;
+        winPopupState = 'ready';
+        updateUI();
+      }, WIN_POPUP_DELAY);
+    }
+    if (winPopupState === 'ready' && my) {
       winText.textContent = winner === my ? '🎉 五子连珠，你赢啦！' : '😿 对方先连成五子';
       winOverlay.classList.remove('hidden');
     } else {
       winOverlay.classList.add('hidden');
     }
-    renderUndoPanel();
   }
 
   function renderUndoPanel() {
@@ -1728,6 +1767,11 @@
   undoCancelBtn.addEventListener('click', function () { cancelUndoRequest(); undoCancelBtn.blur(); });
   restartBtn.addEventListener('click', function () { restart(); restartBtn.blur(); });
   winRestartBtn.addEventListener('click', function () { restart(); winRestartBtn.blur(); });
+  winCloseBtn.addEventListener('click', function () {
+    if (winPopupState === 'ready') winPopupState = 'dismissed';
+    winOverlay.classList.add('hidden');
+    winCloseBtn.blur();
+  });
   leaveBtn.addEventListener('click', function () { leaveRoom(); leaveBtn.blur(); });
 
   Array.prototype.forEach.call(emojiRow.querySelectorAll('button'), function (btn) {
