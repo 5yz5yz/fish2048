@@ -571,7 +571,8 @@
   var NTFY_SERVERS = [
     'https://push.tchncs.de/',
     'https://ntfy.tedomum.fr/',
-    'https://notify.utilibre.org/'
+    'https://ntfy.envs.net/',
+    'https://ntfy.mzte.de/'
   ];
   var TOPIC_PREFIX = 'fish-gomoku-';
   var STORE_SESSION = 'fish_gomoku_session';
@@ -646,6 +647,7 @@
     };
   });
   var publishSeq = 0;
+  var publishCursor = 0;
   var sendError = '';
   var lastSentAt = 0;
   var lastJoinAt = 0;
@@ -725,7 +727,7 @@
 
   function postMessage(conn, topic, body) {
     var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, 10000);
+    var timer = setTimeout(function () { controller.abort(); }, 6000);
     // 直接发送文本，避免跨域预检；ntfy 的发布接口返回 200 即表示已接收。
     return fetch(conn.base + topic, {
       method: 'POST',
@@ -742,56 +744,69 @@
   function publish(obj) {
     if (!room.topic) return Promise.resolve();
     var now = Date.now();
-    var targets = activeConns().filter(function (c) {
-      return !c.cooldownUntil || c.cooldownUntil <= now;
-    });
-    if (!targets.length) {
-      if (inRoom && activeConns().length) {
+    var all = activeConns();
+    var candidates = [];
+    for (var i = 0; i < all.length; i++) {
+      var c = all[(publishCursor + i) % all.length];
+      if (!c.cooldownUntil || c.cooldownUntil <= now) candidates.push(c);
+    }
+    if (all.length) publishCursor = (publishCursor + 1) % all.length;
+    if (!candidates.length) {
+      if (inRoom && all.length) {
         sendError = '公共频道限流，稍后自动重试…';
         updateUI();
       }
       return Promise.reject(new Error('public channel cooling down'));
     }
-    lastSentAt = now;
     obj.from = me.pid;
     if (!obj.mid) obj.mid = genPid();
     var topic = room.topic;
     var body = JSON.stringify(obj);
     var seq = ++publishSeq;
-    return Promise.all(targets.map(function (c) {
-      return postMessage(c, topic, body);
-    })).then(function (results) {
-      results.forEach(function (r, i) {
-        var c = targets[i];
-        if (r.ok) {
-          c.cooldownUntil = 0;
-        } else if (r.error && r.error.status === 429) {
-          var retryAfter = 0;
-          try {
-            retryAfter = parseInt(r.error.headers && r.error.headers.get('Retry-After'), 10) || 0;
-          } catch (e) {}
-          var waitMs = retryAfter
-            ? Math.min(30000, Math.max(5000, retryAfter * 1000))
-            : 8000;
-          c.cooldownUntil = Date.now() + waitMs;
-        }
-      });
-      var failures = results.filter(function (r) { return !r.ok; });
-      var firstErr = failures.length ? failures[0].error : null;
+
+    function finish(ok, err) {
       if (inRoom && room.topic === topic && obj.from === me.pid && seq === publishSeq) {
-        if (failures.length < results.length) {
+        if (ok) {
           sendError = '';
-        } else if (firstErr && firstErr.status === 429) {
+        } else if (err && err.status === 429) {
           sendError = '公共频道限流，稍后自动重试…';
-        } else if (firstErr && firstErr.status) {
+        } else if (err && err.status) {
           sendError = '公共频道暂时不可用，正在重试…';
         } else {
           sendError = '无法连接公共频道，请检查网络后重试';
         }
         updateUI();
       }
-      if (failures.length === results.length) throw firstErr || new Error('send failed');
-    });
+      if (!ok) throw err || new Error('send failed');
+    }
+
+    function attempt(index) {
+      if (index >= candidates.length) return finish(false, lastError);
+      var conn = candidates[index];
+      lastSentAt = Date.now();
+      return postMessage(conn, topic, body).then(function (result) {
+        if (result.ok) {
+          conn.cooldownUntil = 0;
+          return finish(true);
+        }
+        var err = result.error;
+        lastError = err;
+        if (err && err.status === 429) {
+          var retryAfter = 0;
+          try {
+            retryAfter = parseInt(err.headers && err.headers.get('Retry-After'), 10) || 0;
+          } catch (e) {}
+          var waitMs = retryAfter
+            ? Math.min(30000, Math.max(5000, retryAfter * 1000))
+            : 8000;
+          conn.cooldownUntil = Date.now() + waitMs;
+        }
+        // 当前频道失败时立即尝试下一个可用频道，正常成功只发一个请求。
+        return attempt(index + 1);
+      });
+    }
+    var lastError = null;
+    return attempt(0);
   }
 
   function scheduleJoin(delay) {
@@ -1452,8 +1467,14 @@
     pendingMove = null;
   }
 
-  function sendMoveAck(moveId, seq) {
-    publish({ t: 'move-ack', moveId: moveId, seq: seq }).catch(function () {});
+  function sendMoveAck(moveId, seq, ack) {
+    if (ack) {
+      if (ack.sending) return;
+      ack.sending = true;
+    }
+    publish({ t: 'move-ack', moveId: moveId, seq: seq }).catch(function () {}).finally(function () {
+      if (ack) ack.sending = false;
+    });
   }
 
   function stopMoveAck(moveId) {
@@ -1469,19 +1490,20 @@
   }
 
   function startMoveAck(moveId, seq) {
+    function resend() {
+      var ack = moveAcks[moveId];
+      if (ack) sendMoveAck(moveId, seq, ack);
+    }
     if (moveAcks[moveId]) {
-      sendMoveAck(moveId, seq);
+      resend();
       return;
     }
-    function resend() {
-      if (!moveAcks[moveId]) return;
-      sendMoveAck(moveId, seq);
-    }
     moveAcks[moveId] = {
+      sending: false,
       interval: setInterval(resend, MOVE_RETRY_MS),
       timeout: setTimeout(function () { stopMoveAck(moveId); }, MOVE_TTL)
     };
-    sendMoveAck(moveId, seq);
+    resend();
   }
 
   function placeAt(x, y) {
@@ -1508,9 +1530,13 @@
     };
     pendingMove = pm;
 
+    pm.sending = false;
     function sendRequest() {
-      if (pendingMove !== pm) return;
-      publish({ t: 'move', moveId: pm.id, seq: pm.seq, x: pm.x, y: pm.y }).catch(function () {});
+      if (pendingMove !== pm || pm.sending) return;
+      pm.sending = true;
+      publish({ t: 'move', moveId: pm.id, seq: pm.seq, x: pm.x, y: pm.y }).catch(function () {}).finally(function () {
+        pm.sending = false;
+      });
     }
     pm.retryTimer = setInterval(sendRequest, MOVE_RETRY_MS);
     pm.expireTimer = setTimeout(function () {
