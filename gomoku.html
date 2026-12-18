@@ -664,6 +664,12 @@
   var winPopupKey = '';
   var winPopupState = '';
   var winPopupTimer = null;
+  var pendingMove = null;
+  var moveAcks = {};
+  var doneMoves = {};
+  var doneMoveCount = 0;
+  var MOVE_RETRY_MS = 1500;
+  var MOVE_TTL = 20000;
 
   /* ---------- 工具 ---------- */
 
@@ -958,6 +964,10 @@
     inRoom = false;
     clearSession();
     setHash('');
+    stopPendingMove();
+    stopAllMoveAcks();
+    doneMoves = {};
+    doneMoveCount = 0;
     stopUndoTimers();
     undoState = null;
     doneUndo = {};
@@ -1012,6 +1022,7 @@
     if (!room.host || !room.black) return '等待房主同步棋局，正在重试…';
     if (!oppPresent()) return '已连接，等待对方加入…';
     if (!oppOnline()) return '对方好像掉线了，等待重连…';
+    if (pendingMove) return '正在落子，等待对方确认…';
     if (undoState) {
       if (undoState.role === 'asker') {
         return undoState.status === 'waiting' ? '等待对方同意悔棋…' : '正在完成悔棋…';
@@ -1092,11 +1103,35 @@
       var syncHost = m.host || m.from;
       if (me.pid !== syncHost) {
         var colorChanged = !!m.black && m.black !== room.black;
+        var syncedPending = pendingMove;
+        var syncHasMove = !!(syncedPending && Array.isArray(m.moves) &&
+          m.moves.length === syncedPending.seq + 1 &&
+          m.moves[syncedPending.seq] &&
+          m.moves[syncedPending.seq][0] === syncedPending.x &&
+          m.moves[syncedPending.seq][1] === syncedPending.y);
         room.host = syncHost;
         room.guest = me.pid;
         room.black = m.black || syncHost;
-        if (Array.isArray(m.moves) && (colorChanged || m.moves.length >= room.moves.length)) {
+        if (Array.isArray(m.moves)) {
           room.moves = m.moves;
+          stopAllMoveAcks();
+          Object.keys(doneMoves).forEach(function (id) {
+            var d = doneMoves[id];
+            var mv = room.moves[d.seq];
+            if (!mv || mv[0] !== d.x || mv[1] !== d.y) {
+              delete doneMoves[id];
+              if (doneMoveCount > 0) doneMoveCount--;
+            }
+          });
+          if (syncedPending) {
+            if (!colorChanged && syncHasMove) {
+              stopPendingMove();
+              rememberMoveDone(syncedPending.id, syncedPending.seq, syncedPending.x, syncedPending.y);
+              publish({ t: 'move-confirm', moveId: syncedPending.id }).catch(function () {});
+            } else if (colorChanged || room.moves.length !== syncedPending.seq) {
+              stopPendingMove();
+            }
+          }
         }
         recompute();
         if (undoState) {
@@ -1114,24 +1149,78 @@
     }
 
     if (m.t === 'move') {
-      // 对方落子
-      if (m.seq !== room.moves.length) {
-        // 步数对不上，请求同步
-        sendJoin();
+      if (typeof m.moveId !== 'string' || m.moveId.length > 80 ||
+          typeof m.seq !== 'number' || typeof m.x !== 'number' || typeof m.y !== 'number') return;
+      if (doneMoves[m.moveId]) {
+        // 对方没收到确认，重发了同一步：直接补发确认，不重复落子。
+        startMoveAck(m.moveId, m.seq);
+        return;
+      }
+      if (pendingMove || m.seq !== room.moves.length) {
+        publish({ t: 'move-nak', moveId: m.moveId, seq: room.moves.length }).catch(function () {});
         return;
       }
       var color = turn();
-      if (color === myColor()) return; // 不该是对方下
-      if (m.x < 0 || m.x >= SIZE || m.y < 0 || m.y >= SIZE || cellAt(m.x, m.y) !== 0 || winner) return;
+      if (color === myColor() || m.x < 0 || m.x >= SIZE || m.y < 0 || m.y >= SIZE ||
+          cellAt(m.x, m.y) !== 0 || winner) {
+        publish({ t: 'move-nak', moveId: m.moveId, seq: room.moves.length }).catch(function () {});
+        return;
+      }
       if (undoState) {
         stopUndoTimers();
         undoState = null;
       }
+      var acceptedId = m.moveId;
+      var acceptedSeq = m.seq;
       room.moves.push([m.x, m.y]);
       recompute();
       saveSession();
       renderAll();
       updateUI();
+      rememberMoveDone(acceptedId, acceptedSeq, m.x, m.y);
+      startMoveAck(acceptedId, acceptedSeq);
+      return;
+    }
+
+    if (m.t === 'move-ack') {
+      if (typeof m.moveId !== 'string') return;
+      if (doneMoves[m.moveId]) {
+        publish({ t: 'move-confirm', moveId: m.moveId }).catch(function () {});
+        return;
+      }
+      var pm = pendingMove;
+      if (!pm || pm.id !== m.moveId) return;
+      if (m.seq !== pm.seq || room.moves.length !== pm.seq ||
+          turn() !== pm.color || cellAt(pm.x, pm.y) !== 0 || winner) {
+        stopPendingMove();
+        updateUI();
+        sendJoin();
+        return;
+      }
+      var confirmedId = pm.id;
+      stopPendingMove();
+      rememberMoveDone(confirmedId, pm.seq, pm.x, pm.y);
+      room.moves.push([pm.x, pm.y]);
+      recompute();
+      saveSession();
+      renderAll();
+      updateUI();
+      publish({ t: 'move-confirm', moveId: confirmedId }).catch(function () {});
+      return;
+    }
+
+    if (m.t === 'move-nak') {
+      if (pendingMove && pendingMove.id === m.moveId) {
+        stopPendingMove();
+        updateUI();
+        toast('对方未能接收这一步，请重新落子');
+        sendJoin();
+      }
+      return;
+    }
+
+    if (m.t === 'move-confirm') {
+      if (typeof m.moveId === 'string') stopMoveAck(m.moveId);
       return;
     }
 
@@ -1260,6 +1349,10 @@
     }
 
     if (m.t === 'restart') {
+      stopPendingMove();
+      stopAllMoveAcks();
+      doneMoves = {};
+      doneMoveCount = 0;
       if (undoState) {
         stopUndoTimers();
         undoState = null;
@@ -1300,22 +1393,94 @@
 
   /* ---------- 玩家操作 ---------- */
 
+  function rememberMoveDone(moveId, seq, x, y) {
+    doneMoves[moveId] = { seq: seq, x: x, y: y };
+    if (++doneMoveCount > 300) {
+      doneMoves = {};
+      doneMoveCount = 0;
+      doneMoves[moveId] = { seq: seq, x: x, y: y };
+    }
+  }
+
+  function stopPendingMove() {
+    var pm = pendingMove;
+    if (!pm) return;
+    clearInterval(pm.retryTimer);
+    clearTimeout(pm.expireTimer);
+    pendingMove = null;
+  }
+
+  function sendMoveAck(moveId, seq) {
+    publish({ t: 'move-ack', moveId: moveId, seq: seq }).catch(function () {});
+  }
+
+  function stopMoveAck(moveId) {
+    var ack = moveAcks[moveId];
+    if (!ack) return;
+    clearInterval(ack.interval);
+    clearTimeout(ack.timeout);
+    delete moveAcks[moveId];
+  }
+
+  function stopAllMoveAcks() {
+    Object.keys(moveAcks).forEach(stopMoveAck);
+  }
+
+  function startMoveAck(moveId, seq) {
+    if (moveAcks[moveId]) {
+      sendMoveAck(moveId, seq);
+      return;
+    }
+    function resend() {
+      if (!moveAcks[moveId]) return;
+      sendMoveAck(moveId, seq);
+    }
+    moveAcks[moveId] = {
+      interval: setInterval(resend, MOVE_RETRY_MS),
+      timeout: setTimeout(function () { stopMoveAck(moveId); }, MOVE_TTL)
+    };
+    sendMoveAck(moveId, seq);
+  }
+
   function placeAt(x, y) {
     if (!inRoom) return;
+    if (pendingMove) {
+      toast('正在落子，等待对方确认…');
+      return;
+    }
     if (!canPlay()) {
       if (!winner) toast(waitingReason() || '还没轮到你下');
       return;
     }
     if (cellAt(x, y) !== 0) return;
-    var seq = room.moves.length;
-    room.moves.push([x, y]);
-    recompute();
-    saveSession();
-    renderAll();
+
+    // 先不修改本地棋盘，等对方收到、更新棋盘并确认后才真正落子。
+    var pm = {
+      id: genPid(),
+      seq: room.moves.length,
+      x: x,
+      y: y,
+      color: myColor(),
+      retryTimer: null,
+      expireTimer: null
+    };
+    pendingMove = pm;
+
+    function sendRequest() {
+      if (pendingMove !== pm) return;
+      publish({ t: 'move', moveId: pm.id, seq: pm.seq, x: pm.x, y: pm.y }).catch(function () {});
+    }
+    pm.retryTimer = setInterval(sendRequest, MOVE_RETRY_MS);
+    pm.expireTimer = setTimeout(function () {
+      if (pendingMove !== pm) return;
+      stopPendingMove();
+      updateUI();
+      toast('落子未送达对方，请重新落子');
+      if (me.pid === room.host) sendSync();
+      else sendJoin();
+    }, MOVE_TTL);
+    sendRequest();
     updateUI();
-    publish({ t: 'move', x: x, y: y, seq: seq }).catch(function () {
-      toast('网络不好，这步可能没发出去');
-    });
   }
 
   function stopUndoTimers() {
@@ -1440,6 +1605,10 @@
 
   function restart() {
     if (!inRoom) return;
+    if (pendingMove) {
+      toast('正在落子，等待对方确认…');
+      return;
+    }
     if (undoState) {
       toast('请先处理悔棋请求');
       return;
@@ -1450,6 +1619,9 @@
       var loser = winner === 'black' ? otherPid(room.black) : room.black;
       if (loser) nextBlack = loser;
     }
+    stopAllMoveAcks();
+    doneMoves = {};
+    doneMoveCount = 0;
     room.black = nextBlack;
     room.moves = [];
     recompute();
