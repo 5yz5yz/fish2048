@@ -576,7 +576,7 @@
   var TOPIC_PREFIX = 'fish-gomoku-';
   var STORE_SESSION = 'fish_gomoku_session';
   var CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  var OFFLINE_MS = 30000;
+  var OFFLINE_MS = 70000;
 
   var lobby = document.getElementById('lobby');
   var lobbyMsg = document.getElementById('lobbyMsg');
@@ -641,11 +641,15 @@
       connected: false,
       status: '',
       openTimer: null,
-      retryTimer: null
+      retryTimer: null,
+      cooldownUntil: 0
     };
   });
   var publishSeq = 0;
   var sendError = '';
+  var lastSentAt = 0;
+  var lastJoinAt = 0;
+  var joinTimer = null;
   var seenIds = {};
   var seenMids = {};
   var seenCount = 0;
@@ -668,7 +672,7 @@
   var moveAcks = {};
   var doneMoves = {};
   var doneMoveCount = 0;
-  var MOVE_RETRY_MS = 1500;
+  var MOVE_RETRY_MS = 3000;
   var MOVE_TTL = 20000;
 
   /* ---------- 工具 ---------- */
@@ -737,8 +741,18 @@
 
   function publish(obj) {
     if (!room.topic) return Promise.resolve();
-    var targets = activeConns();
-    if (!targets.length) return Promise.reject(new Error('public channel not ready'));
+    var now = Date.now();
+    var targets = activeConns().filter(function (c) {
+      return !c.cooldownUntil || c.cooldownUntil <= now;
+    });
+    if (!targets.length) {
+      if (inRoom && activeConns().length) {
+        sendError = '公共频道限流，稍后自动重试…';
+        updateUI();
+      }
+      return Promise.reject(new Error('public channel cooling down'));
+    }
+    lastSentAt = now;
     obj.from = me.pid;
     if (!obj.mid) obj.mid = genPid();
     var topic = room.topic;
@@ -747,6 +761,21 @@
     return Promise.all(targets.map(function (c) {
       return postMessage(c, topic, body);
     })).then(function (results) {
+      results.forEach(function (r, i) {
+        var c = targets[i];
+        if (r.ok) {
+          c.cooldownUntil = 0;
+        } else if (r.error && r.error.status === 429) {
+          var retryAfter = 0;
+          try {
+            retryAfter = parseInt(r.error.headers && r.error.headers.get('Retry-After'), 10) || 0;
+          } catch (e) {}
+          var waitMs = retryAfter
+            ? Math.min(30000, Math.max(5000, retryAfter * 1000))
+            : 8000;
+          c.cooldownUntil = Date.now() + waitMs;
+        }
+      });
       var failures = results.filter(function (r) { return !r.ok; });
       var firstErr = failures.length ? failures[0].error : null;
       if (inRoom && room.topic === topic && obj.from === me.pid && seq === publishSeq) {
@@ -765,7 +794,16 @@
     });
   }
 
+  function scheduleJoin(delay) {
+    clearTimeout(joinTimer);
+    joinTimer = setTimeout(function () {
+      joinTimer = null;
+      sendJoin();
+    }, delay);
+  }
+
   function sendJoin() {
+    lastJoinAt = Date.now();
     publish({ t: 'join', host: room.host, black: room.black }).catch(function () {});
   }
 
@@ -789,6 +827,8 @@
 
   function disconnect() {
     clearTimeout(syncTimer);
+    clearTimeout(joinTimer);
+    joinTimer = null;
     conns.forEach(function (c) {
       closeStream(c);
       c.topic = '';
@@ -854,7 +894,8 @@
       conn.connected = true;
       conn.status = '';
       updateUI();
-      sendJoin();
+      // 多个服务器几乎同时连上时，只合并发送一次加入消息。
+      scheduleJoin(300);
     };
     sock.onerror = failed;
     if (!useSSE) sock.onclose = failed;
@@ -1091,9 +1132,10 @@
         saveSession();
         clearTimeout(syncTimer);
         syncTimer = setTimeout(sendSync, 150);
-      } else if (m.from === room.host || m.host === m.from || m.black === m.from) {
-        // 加入者先连上时，向房主请求同步。
-        sendJoin();
+      } else if ((m.from === room.host || m.host === m.from || m.black === m.from) &&
+                 Date.now() - lastJoinAt > 1500) {
+        // 已经发过 join 时不重复回应，避免三角色初始连接时刷消息。
+        scheduleJoin(200);
       }
       updateUI();
       return;
@@ -2040,13 +2082,17 @@
 
   setInterval(function () {
     if (!inRoom || !activeConns().length) return;
-    // 未拿到房主/执棋方身份时持续请求同步，普通心跳无法补回丢失的 join。
-    if (!room.host || !room.black || sendError || (me.pid !== room.host && !oppOnline())) {
-      sendJoin();
-    } else if (oppPresent()) {
+    var gap = Date.now() - lastSentAt;
+    var needSync = !room.host || !room.black || (me.pid !== room.host && !oppOnline());
+    // 未拿到房主/执棋方身份时请求同步，限制间隔；正常对弈用低频心跳。
+    if (needSync || (sendError && !pendingMove)) {
+      if (gap >= 10000) sendJoin();
+      return;
+    }
+    if (!pendingMove && oppPresent() && gap >= 25000) {
       publish({ t: 'ping' }).catch(function () {});
     }
-  }, 8000);
+  }, 5000);
 
   /* ---------- 启动 ---------- */
 
